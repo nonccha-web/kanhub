@@ -258,6 +258,68 @@ async function syncAccTask(db, campId, v, staffId) {
   return acc;
 }
 
+/* เพิ่มรายการในปฏิทิน → ตารางโพสต์ได้แถว "วางแผน" เองทันที (นนท์ 9 ธ.ค. 69: คุณออน/ใครเพิ่มแผนก็ต้องไปขึ้นตารางโพสต์)
+   เพจตามสาขา · วันโพสต์ = วันก่อนเริ่ม (เลยแล้วใช้วันนี้) · หน้าเว็บเติมรอบที่เหลือของรายการทำซ้ำเอง (syncLinePosts)
+   ถ้าเป็นโปรโมชั่น/สิทธิพิเศษ → สร้างงาน "ทำโพสต์โปรฯ" มอบคุณอ้อม ให้คุณอ้อมมอบต่อคนทำโพสต์ */
+const PAGE_OF_BRANCH = { "Kan Store ชุมพร": "pg_kst1", "Kan Store สุราษฎร์": "pg_kst3", "Kan Fashion": "pg_fashion", "Kan Hub": "pg_hub" };
+const AUTO_POST_NOTE = "สร้างจากปฏิทินการตลาด";
+const PROMO_POST_OWNER = "s_cb10ac164da8528e";   /* อ้อม (สุจิตรา) */
+async function autoPostsForCampaign(db, campId, v, staffId) {
+  const now = new Date().toISOString();
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  let postDay = isoAdd(v.start, -1);
+  if (postDay < today) postDay = today;
+  let brs = safeParse(v.branches).filter((b) => PAGE_OF_BRANCH[b]);
+  if (!brs.length) brs = ["Kan Store สุราษฎร์"];
+  const isPromo = v.kind === "promo";
+  const topic = ((isPromo ? "แจ้งโปรฯ " : "โพสต์ ") + v.name).slice(0, 1000);
+  const stmts = brs.map((b) => db.prepare(
+    "INSERT INTO posts (id,page_id,post_date,post_time,channels,topic,kind,status,url,note,posted_at,created_at,updated_at,updated_by,campaign_id,created_by) " +
+    "VALUES (?,?,?,'10.00',?,?,?,'plan','',?,NULL,?,?,?,?,?)"
+  ).bind("po_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16), PAGE_OF_BRANCH[b], postDay, JSON.stringify(["Facebook", "Line OA"]),
+         topic, isPromo ? "promo" : "content", AUTO_POST_NOTE, now, now, staffId, campId, staffId));
+  const out = { posts: brs.length, postDay: postDay, taskId: null };
+  let mentionId = null;
+  if (isPromo) {
+    const owner = await db.prepare("SELECT id FROM staff WHERE id = ? AND active = 1").bind(PROMO_POST_OWNER).first();
+    if (owner) {
+      const tid = "t_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+      let dueDay = isoAdd(postDay, -1);
+      if (dueDay < today) dueDay = today;
+      const dueAt = new Date(dueDay + "T18:00:00+07:00").toISOString();
+      const title = ("ทำโพสต์โปรฯ — " + v.name).slice(0, 300);
+      const detail = "มีโปรโมชั่นใหม่ในปฏิทินการตลาด ต้องทำโพสต์\n" +
+        "ช่วงโปรฯ: " + v.start + (v.end !== v.start ? " ถึง " + v.end : "") + "\n" +
+        "สาขา: " + brs.join(", ") + "\n" +
+        "วันลงโพสต์ในตารางโพสต์: " + postDay + "\n" +
+        "มอบงานนี้ต่อให้คนทำโพสต์ได้เลย\n(สร้างอัตโนมัติจากปฏิทินการตลาด)";
+      stmts.push(db.prepare(
+        "INSERT INTO tasks (id,title,detail,kpi_id,status,due_at,repeat,priority,created_by,created_at,updated_at,done_at,parent_id,campaign_id,task_type,task_kind,hours,support,due_original,branch) " +
+        "VALUES (?,?,?,NULL,'todo',?,'',1,?,?,?,NULL,NULL,?,'content','ondemand',NULL,0,?,?)"
+      ).bind(tid, title, detail, dueAt, staffId, now, now, campId, dueAt, brs.length === 1 ? brs[0] : null));
+      stmts.push(db.prepare("INSERT INTO task_updates (id,task_id,staff_id,kind,note,status_to,created_at) VALUES (?,?,?,?,?,?,?)")
+        .bind("u_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16), tid, staffId, "create", "", "todo", now));
+      stmts.push(db.prepare("INSERT OR IGNORE INTO task_assignees (task_id, staff_id) VALUES (?,?)").bind(tid, PROMO_POST_OWNER));
+      if (staffId !== PROMO_POST_OWNER) {
+        /* ลงกล่องแจ้งเตือนในระบบ (กระดิ่ง) — ตัวเด้งมือถือกวาดจากแถวนี้เอง */
+        mentionId = "m_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+        stmts.push(db.prepare("INSERT INTO task_mentions (id,task_id,update_id,staff_id,by_staff,note,created_at) VALUES (?,?,?,?,?,?,?)")
+          .bind(mentionId, tid, "", PROMO_POST_OWNER, staffId, ("มอบหมายงานให้คุณ: " + title).slice(0, 300), now));
+      }
+      out.taskId = tid;
+    }
+  }
+  await db.batch(stmts);
+  if (mentionId) {
+    /* ตัวกวาดแจ้งเตือนจะเด้งทั้งจากกล่องแจ้งเตือน (m:) และจากงานใหม่ (t:) — กันเด้งซ้ำสองที โดยจองแถว t: ว่าส่งแล้ว */
+    try {
+      await db.prepare("INSERT OR IGNORE INTO push_outbox (staff_id, kind, ref, title, body, url, created_at, sent_at, result) " +
+        "VALUES (?, 'assign', ?, 'งานใหม่ถึงคุณ', '', '', ?, ?, 'dup')").bind(PROMO_POST_OWNER, "t:" + out.taskId, now, now).run();
+    } catch (e) { /* ตารางแจ้งเตือนยังไม่มี = ไม่มีอะไรให้กันซ้ำ */ }
+  }
+  return out;
+}
+
 const LIST_SQL =
   "SELECT c.*, GROUP_CONCAT(a.id || char(31) || a.file_name) AS attachment_ids, " +
   "(SELECT COUNT(*) FROM posts p WHERE p.campaign_id = c.id) AS n_posts, " +
@@ -450,7 +512,10 @@ async function handleApi(request, env, url, ctx) {
            v.owner, v.note, v.color, now, now, v.kind, v.sub, v.schedule, acc0 ? JSON.stringify(acc0) : "", v.custMsg, who.id).run();
     v.acc = acc0;
     const acc = await syncAccTask(db, id, v, who.id);
-    return json({ id: id, accTaskId: acc && acc.taskId || null });
+    /* แถวโพสต์ + งานทำโพสต์โปรฯ — พังก็ไม่ให้การบันทึกรายการล้ม */
+    let auto = null;
+    try { auto = await autoPostsForCampaign(db, id, v, who.id); } catch (e) { console.error("auto posts:", e && e.message); }
+    return json({ id: id, accTaskId: acc && acc.taskId || null, autoPosts: auto ? auto.posts : 0, promoTaskId: auto ? auto.taskId : null });
   }
 
   /* ---- แก้หลายรายการทีเดียว (นนท์ 27 ก.ย. 69) — ครั้งละไม่เกิน 10 รายการ ----

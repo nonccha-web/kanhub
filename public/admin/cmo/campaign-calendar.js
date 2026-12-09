@@ -186,8 +186,10 @@
     return brs;
   }
   function linePost(it, date, b) {
-    return { date: date, time: "10.00", pageId: PAGE_OF[b], kind: "promo", status: "plan", channels: ["Line OA"],
-             topic: "แจ้งโปรฯ " + it.name + " (LINE)", campaignId: it.id, note: AUTO_NOTE };
+    /* รูปแบบเดียวกับแถวที่เซิร์ฟเวอร์สร้างให้ตอนเพิ่มรายการ (worker.js autoPostsForCampaign) */
+    var promo = it.kind === "promo";
+    return { date: date, time: "10.00", pageId: PAGE_OF[b], kind: promo ? "promo" : "content", status: "plan", channels: ["Facebook", "Line OA"],
+             topic: (promo ? "แจ้งโปรฯ " : "โพสต์ ") + it.name, campaignId: it.id, note: AUTO_NOTE };
   }
   /* แก้วัน/รอบ/สาขาของกิจกรรมแล้ว โพสต์ LINE ที่ระบบสร้างให้ต้องขยับตาม:
      รอบใหม่ → เพิ่มแถว · รอบที่หายไป (ยังไม่โพสต์ และยังไม่ถึงวัน) → ลบแถว · โพสต์ที่ทำไปแล้วไม่แตะ */
@@ -2224,6 +2226,8 @@
           try { var synced = await syncLinePosts(Object.assign({}, data, { id: editingId })); if (synced) res.synced = synced; } catch (e2) { /* ไม่ให้การบันทึกกิจกรรมล้มเพราะโพสต์ */ }
         } else {
           var created = res = await api("/campaigns", { method:"POST", body: JSON.stringify(data) });
+          /* เซิร์ฟเวอร์สร้างแถวโพสต์รอบแรกให้แล้ว — รายการทำซ้ำ/หลายช่วง เติมรอบที่เหลือ */
+          try { await syncLinePosts(Object.assign({}, data, { id: created.id })); } catch (e3) { /* ไม่ให้การบันทึกล้มเพราะโพสต์ */ }
           for (var i = 0; i < pendingFiles.length; i++) {
             await api("/campaigns/" + created.id + "?action=attach", { method:"POST", body: JSON.stringify(pendingFiles[i]) });
           }
@@ -2243,7 +2247,7 @@
       closeDrawer();
       render();
       toast(!online ? "บันทึกในเครื่องนี้ (ยังไม่ขึ้นเซิร์ฟเวอร์)"
-        : (res && res.accTaskId && !hadAcc ? "บันทึกแล้ว · สร้างงาน “ตั้งค่า" + (data.acc.type === "coupon" ? "คูปอง" : "โปรโมชั่น") + "ในระบบ” ให้ฝ่ายบัญชีแล้ว" : "บันทึกแล้ว") + (res && res.synced ? " · โพสต์ LINE ขยับตาม (เพิ่ม " + res.synced.add + " ลบ " + res.synced.del + ")" : ""));
+        : (res && res.accTaskId && !hadAcc ? "บันทึกแล้ว · สร้างงาน “ตั้งค่า" + (data.acc.type === "coupon" ? "คูปอง" : "โปรโมชั่น") + "ในระบบ” ให้ฝ่ายบัญชีแล้ว" : "บันทึกแล้ว") + (res && res.autoPosts ? " · ขึ้นตารางโพสต์ " + res.autoPosts + " แถว" + (res.promoTaskId ? " · แจ้งคุณอ้อมให้ทำโพสต์โปรฯ แล้ว" : "") : "") + (res && res.synced ? " · โพสต์ LINE ขยับตาม (เพิ่ม " + res.synced.add + " ลบ " + res.synced.del + ")" : ""));
     } catch (e) {
       $("ccErr").textContent = "บันทึกไม่สำเร็จ: " + e.message;
     } finally {
