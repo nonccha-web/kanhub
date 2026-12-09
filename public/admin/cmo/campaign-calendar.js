@@ -168,16 +168,17 @@
   /* วันโพสต์ LINE ของกิจกรรม: วันก่อนเริ่ม "ทุกรอบ" — ทำซ้ำรายสัปดาห์/รายเดือน หรือหลายช่วง ได้โพสต์ครบทุกรอบ
      (นนท์ 29 ก.ย. 69: กิจกรรม weekly ที่ต้องมีโพสต์ โพสต์ต้องขึ้นเป็น weekly ตาม) · รอบที่ผ่านไปแล้วข้าม · สูงสุด 60 รอบ */
   var AUTO_NOTE = "สร้างจากปฏิทินการตลาด";
+  var POST_LEAD_DAYS = 3;   /* โพสต์ลงล่วงหน้า 3 วันก่อนเริ่มทุกรอบ (นนท์ 9 ธ.ค. 69) — ตรงกับ worker.js */
   function lineDates(it) {
     var t = todayISO(), seen = {}, out = [];
     var runs = isMonthPlan(it) ? [[it.start]] : occ(it);
     runs.forEach(function (r) {
-      var d = parseISO(r[0]); d.setDate(d.getDate() - 1);
+      var d = parseISO(r[0]); d.setDate(d.getDate() - POST_LEAD_DAYS);
       var x = iso(d.getFullYear(), d.getMonth(), d.getDate());
       if (x < t) { if (r[0] >= t) x = t; else return; }   /* รอบนี้ยังไม่เริ่มแต่เลยวันก่อนแล้ว = โพสต์วันนี้ */
       if (!seen[x] && out.length < 60) { seen[x] = 1; out.push(x); }
     });
-    if (!out.length) out.push(dayBefore(it.start));
+    if (!out.length) { var d0 = parseISO(it.start); d0.setDate(d0.getDate() - POST_LEAD_DAYS); var x0 = iso(d0.getFullYear(), d0.getMonth(), d0.getDate()); out.push(x0 < t ? t : x0); }
     return out;
   }
   function linePagesOf(it) {

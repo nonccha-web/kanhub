@@ -259,15 +259,16 @@ async function syncAccTask(db, campId, v, staffId) {
 }
 
 /* เพิ่มรายการในปฏิทิน → ตารางโพสต์ได้แถว "วางแผน" เองทันที (นนท์ 9 ธ.ค. 69: คุณออน/ใครเพิ่มแผนก็ต้องไปขึ้นตารางโพสต์)
-   เพจตามสาขา · วันโพสต์ = วันก่อนเริ่ม (เลยแล้วใช้วันนี้) · หน้าเว็บเติมรอบที่เหลือของรายการทำซ้ำเอง (syncLinePosts)
+   เพจตามสาขา · วันโพสต์ = 3 วันก่อนเริ่ม (เลยแล้วใช้วันนี้) · หน้าเว็บเติมรอบที่เหลือของรายการทำซ้ำเอง (syncLinePosts)
    ถ้าเป็นโปรโมชั่น/สิทธิพิเศษ → สร้างงาน "ทำโพสต์โปรฯ" มอบคุณอ้อม ให้คุณอ้อมมอบต่อคนทำโพสต์ */
 const PAGE_OF_BRANCH = { "Kan Store ชุมพร": "pg_kst1", "Kan Store สุราษฎร์": "pg_kst3", "Kan Fashion": "pg_fashion", "Kan Hub": "pg_hub" };
 const AUTO_POST_NOTE = "สร้างจากปฏิทินการตลาด";
+const POST_LEAD_DAYS = 3;   /* โพสต์ลงล่วงหน้า 3 วันก่อนเริ่ม (นนท์ 9 ธ.ค. 69) — ต้องตรงกับ POST_LEAD_DAYS ใน campaign-calendar.js */
 const PROMO_POST_OWNER = "s_cb10ac164da8528e";   /* อ้อม (สุจิตรา) */
 async function autoPostsForCampaign(db, campId, v, staffId) {
   const now = new Date().toISOString();
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
-  let postDay = isoAdd(v.start, -1);
+  let postDay = isoAdd(v.start, -POST_LEAD_DAYS);
   if (postDay < today) postDay = today;
   let brs = safeParse(v.branches).filter((b) => PAGE_OF_BRANCH[b]);
   if (!brs.length) brs = ["Kan Store สุราษฎร์"];
