@@ -13,6 +13,8 @@
    ============================================================ */
 (function (global) {
   'use strict';
+  /* ไทย/EN — แปลเฉพาะหน้าที่เปิดโหมดอังกฤษได้ (ตารางโพสต์) หน้าอื่นได้ข้อความไทยเดิม */
+  function L(s) { return window.KAN_I18N ? window.KAN_I18N.t(s) : s.replace(/~\w+$/, ''); }
 
   var LS_W = 'kan-xl-w:';
 
@@ -155,7 +157,7 @@
   Grid.prototype.filterValues = function (col, row) {
     if (col.filterValues) return col.filterValues(row);
     var t = this.text(col, row);
-    return [t === '' ? '(ว่าง)' : t];
+    return [t === '' ? L('(ว่าง)') : t];
   };
   Grid.prototype.col = function (key) {
     for (var i = 0; i < this.cols.length; i++) if (this.cols[i].key === key) return this.cols[i];
@@ -192,7 +194,7 @@
         var on = self.filters[c.key] ? ' on' : '';
         return '<th class="xl-h' + st + '" data-c="' + i + '"' + left + '>' +
           '<span class="xl-hl">' + esc(c.label) + srt + '</span>' +
-          (c.filter === false ? '' : '<button type="button" class="xl-fb' + on + '" data-filter="' + i + '" title="กรอง">▾</button>') +
+          (c.filter === false ? '' : '<button type="button" class="xl-fb' + on + '" data-filter="' + i + L('" title="กรอง">▾</button>')) +
           '<i class="xl-rz" data-rz="' + i + '"></i></th>';
       }).join('');
   };
@@ -279,12 +281,12 @@
     var fkeys = Object.keys(this.filters);
     this.barL.innerHTML =
       (this.opt.addSteps || [1, 10]).map(function (k) {
-        return '<button type="button" class="xl-btn" data-add="' + k + '">' + (k === 1 ? '+ แถว' : '+ ' + k + ' แถว') + '</button>';
+        return '<button type="button" class="xl-btn" data-add="' + k + '">' + (k === 1 ? L('+ แถว') : '+ ' + k + L(' แถว')) + '</button>';
       }).join('') +
-      '<span class="xl-info">' + this.view.length + ' แถว' +
-        (n > 1 ? ' · เลือก ' + n + ' ช่อง' : '') + '</span>' +
-      (fkeys.length ? '<button type="button" class="xl-btn warn" data-clearf="1">ล้างตัวกรอง (' + fkeys.length + ')</button>' : '') +
-      (this.sortBy ? '<button type="button" class="xl-btn warn" data-clears="1">เลิกเรียง</button>' : '');
+      '<span class="xl-info">' + this.view.length + L(' แถว') +
+        (n > 1 ? L(' · เลือก ') + n + L(' ช่อง') : '') + '</span>' +
+      (fkeys.length ? L('<button type="button" class="xl-btn warn" data-clearf="1">ล้างตัวกรอง (') + fkeys.length + ')</button>' : '') +
+      (this.sortBy ? L('<button type="button" class="xl-btn warn" data-clears="1">เลิกเรียง</button>') : '');
   };
   Grid.prototype.setSel = function (r, c, extend) {
     this.clampSelTo(r, c, extend);
@@ -628,12 +630,12 @@
     var iso = ed.col.iso ? ed.col.iso(ed.row) : '';
     var base = iso ? new Date(iso + 'T00:00:00') : new Date();
     var draw = function (y, m) {
-      var MON = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+      var MON = [L('มกราคม'), L('กุมภาพันธ์'), L('มีนาคม'), L('เมษายน'), L('พฤษภาคม'), L('มิถุนายน'), L('กรกฎาคม'), L('สิงหาคม'), L('กันยายน'), L('ตุลาคม'), L('พฤศจิกายน'), L('ธันวาคม')];
       var first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
       var lead = (first.getDay() + 6) % 7;
       var h = '<div class="xl-cal"><div class="xl-calh"><button type="button" data-mv="-1">‹</button>' +
-        '<b>' + MON[m] + ' ' + (y + 543) + '</b><button type="button" data-mv="1">›</button></div>' +
-        '<div class="xl-calg">' + ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map(function (d) { return '<i>' + d + '</i>'; }).join('');
+        '<b>' + MON[m] + ' ' + (window.KAN_I18N ? window.KAN_I18N.year(y) : y + 543) + '</b><button type="button" data-mv="1">›</button></div>' +
+        '<div class="xl-calg">' + [L('จ'), L('อ'), L('พ'), L('พฤ'), L('ศ'), L('ส'), L('อา')].map(function (d) { return '<i>' + d + '</i>'; }).join('');
       for (var i = 0; i < lead; i++) h += '<span></span>';
       for (var d = 1; d <= last.getDate(); d++) {
         var ds = y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
@@ -677,7 +679,7 @@
     var txt = this.rangeText();
     e.clipboardData.setData('text/plain', txt);
     if (cut) this.clearRange();
-    else this.toast('ก็อป ' + (this.range().r2 - this.range().r1 + 1) + ' แถวแล้ว');
+    else this.toast(L('ก็อป ') + (this.range().r2 - this.range().r1 + 1) + L(' แถวแล้ว'));
   };
   Grid.prototype.onPaste = function (e) {
     if (this.ed) return;
@@ -726,7 +728,7 @@
     this.ensureBlank();
     this.refresh(true);
     this.changed(touched);
-    this.toast('วาง ' + grid.length + ' แถว');
+    this.toast(L('วาง ') + grid.length + L(' แถว'));
   };
   Grid.prototype.clearRange = function () {
     var g = this.range(), cells = [], touched = [], self = this;
@@ -741,10 +743,10 @@
       if (!real.length || mayDelete) {
         if (real.length && this.opt.confirmDelete && !this.opt.confirmDelete(real.length)) return;
         this.removeRows(vrs);
-        this.toast(real.length ? 'ลบ ' + real.length + ' แถวแล้ว' : 'ล้างแถวว่างแล้ว');
+        this.toast(real.length ? L('ลบ ~done') + real.length + L(' แถวแล้ว') : L('ล้างแถวว่างแล้ว'));
         return;
       }
-      this.toast('ลบทั้งแถวได้เฉพาะหัวหน้าทีม — ล้างเฉพาะข้อความให้แทน');
+      this.toast(L('ลบทั้งแถวได้เฉพาะหัวหน้าทีม — ล้างเฉพาะข้อความให้แทน'));
     }
     for (var r = g.r1; r <= g.r2; r++) {
       var row = this.rowAt(r);
@@ -854,10 +856,10 @@
   Grid.prototype.doUndo = function () {
     this.commitEdit();
     var cmd = this.undoStack.pop();
-    if (!cmd) { this.toast('ไม่มีอะไรให้ย้อน'); return; }
+    if (!cmd) { this.toast(L('ไม่มีอะไรให้ย้อน')); return; }
     this.applyCmd(cmd, true);
     this.redoStack.push(cmd);
-    this.toast('ย้อนกลับแล้ว');
+    this.toast(L('ย้อนกลับแล้ว'));
   };
   Grid.prototype.doRedo = function () {
     this.commitEdit();
@@ -865,7 +867,7 @@
     if (!cmd) return;
     this.applyCmd(cmd, false);
     this.undoStack.push(cmd);
-    this.toast('ทำซ้ำแล้ว');
+    this.toast(L('ทำซ้ำแล้ว'));
   };
 
   /* ---------- แถว ---------- */
@@ -928,13 +930,13 @@
     var n = g.r2 - g.r1 + 1;
     var canDel = !this.opt.canDelete || this.opt.canDelete();
     var pop = popAt('<div class="xl-menu">' +
-      '<button type="button" data-m="copy">ก็อป</button>' +
-      '<button type="button" data-m="clear">ล้างช่องที่เลือก</button>' +
+      L('<button type="button" data-m="copy">ก็อป</button>') +
+      L('<button type="button" data-m="clear">ล้างช่องที่เลือก</button>') +
       '<hr>' +
-      '<button type="button" data-m="above">แทรกแถวด้านบน</button>' +
-      '<button type="button" data-m="below">แทรกแถวด้านล่าง</button>' +
-      '<button type="button" data-m="dup">ทำซ้ำแถวนี้</button>' +
-      (canDel ? '<hr><button type="button" class="danger" data-m="del">ลบ ' + n + ' แถว</button>' : '') +
+      L('<button type="button" data-m="above">แทรกแถวด้านบน</button>') +
+      L('<button type="button" data-m="below">แทรกแถวด้านล่าง</button>') +
+      L('<button type="button" data-m="dup">ทำซ้ำแถวนี้</button>') +
+      (canDel ? L('<hr><button type="button" class="danger" data-m="del">ลบ ') + n + L(' แถว</button>') : '') +
       '</div>', e.clientX, e.clientY);
     pop.addEventListener('mousedown', function (ev) {
       var b = ev.target.closest('[data-m]');
@@ -942,7 +944,7 @@
       ev.preventDefault();
       var m = b.getAttribute('data-m');
       killPop();
-      if (m === 'copy') { navigator.clipboard && navigator.clipboard.writeText(self.rangeText()); self.toast('ก็อปแล้ว'); }
+      if (m === 'copy') { navigator.clipboard && navigator.clipboard.writeText(self.rangeText()); self.toast(L('ก็อปแล้ว')); }
       else if (m === 'clear') self.clearRange();
       else if (m === 'above') self.insertRow(g.r1, 'above');
       else if (m === 'below') self.insertRow(g.r2, 'below');
@@ -961,11 +963,11 @@
     e.preventDefault();
     var ci = +th.getAttribute('data-c'), col = this.cols[ci], self = this;
     var pop = popAt('<div class="xl-menu">' +
-      '<button type="button" data-m="asc">เรียง ก → ฮ</button>' +
-      '<button type="button" data-m="desc">เรียง ฮ → ก</button>' +
-      '<button type="button" data-m="none">เลิกเรียง</button>' +
-      '<hr><button type="button" data-m="filter">กรองคอลัมน์นี้…</button>' +
-      '<button type="button" data-m="fit">ความกว้างเดิม</button>' +
+      L('<button type="button" data-m="asc">เรียง ก → ฮ</button>') +
+      L('<button type="button" data-m="desc">เรียง ฮ → ก</button>') +
+      L('<button type="button" data-m="none">เลิกเรียง</button>') +
+      L('<hr><button type="button" data-m="filter">กรองคอลัมน์นี้…</button>') +
+      L('<button type="button" data-m="fit">ความกว้างเดิม</button>') +
       '</div>', e.clientX, e.clientY);
     pop.addEventListener('mousedown', function (ev) {
       var b = ev.target.closest('[data-m]');
@@ -993,14 +995,14 @@
     vals.sort();
     var cur = this.filters[col.key];
     var r = th.getBoundingClientRect();
-    var html = '<div class="xl-filter"><input class="xl-fq" placeholder="ค้นหา…">' +
+    var html = L('<div class="xl-filter"><input class="xl-fq" placeholder="ค้นหา…">') +
       '<div class="xl-fl">' + vals.map(function (v, i) {
         var on = !cur || cur[v];
         return '<label class="xl-fi"><input type="checkbox" data-v="' + esc(v) + '"' + (on ? ' checked' : '') + '><span>' + esc(v) + '</span></label>';
       }).join('') + '</div>' +
-      '<div class="xl-fa"><button type="button" data-f="all">ทั้งหมด</button>' +
-      '<button type="button" data-f="none">ไม่เลือกเลย</button>' +
-      '<button type="button" class="pri" data-f="ok">ใช้</button></div></div>';
+      L('<div class="xl-fa"><button type="button" data-f="all">ทั้งหมด</button>') +
+      L('<button type="button" data-f="none">ไม่เลือกเลย</button>') +
+      L('<button type="button" class="pri" data-f="ok">ใช้</button></div></div>');
     var pop = popAt(html, r.left, r.bottom + 2, 'xl-filterpop');
     var q = pop.querySelector('.xl-fq');
     q.addEventListener('input', function () {

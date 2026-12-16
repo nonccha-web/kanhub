@@ -7,12 +7,29 @@
 (function () {
   "use strict";
 
+  /* ภาษา ไทย/EN: T() = ข้อความบนหน้าจอ · dn()/escD() = ชื่อสาขา/ช่องทางตอนแสดงผล (ค่าที่เก็บยังเป็นไทย)
+     ตารางคำแปลอยู่ที่ ../assets/i18n.js · เปิดจาก file:// แล้วไม่มีไฟล์นั้น = ใช้ไทยตามเดิม */
+  var I18N = window.KAN_I18N || { t: function (s) { return String(s).replace(/~\w+$/, ""); }, on: function () { return false; }, year: function (y) { return y + 543; }, dom: function () {}, seg: function () { return ""; } };
+  I18N.page = "cal";
+  var T = I18N.t, EN = I18N.on();
+  function dn(v) { return T(v); }
+  function escD(v) { return esc(T(v)); }
+  if (EN) {
+    document.documentElement.lang = "en";
+    document.title = T(document.title);
+    [".cc-top", "#ccOffline", ".doc-foot", "#ccDrawer"].forEach(function (q) { I18N.dom(document.querySelector(q)); });
+  }
+  (function () {
+    var act = document.querySelector(".cc-actions");
+    if (act) act.insertAdjacentHTML("afterbegin", I18N.seg("cc-modesw cc-lang"));
+  })();
+
   var API = "/api";
   var LS_KEY = "kan-campaign-calendar";
-  var MONTHS = ["มกราคม","กุมภาพันธ์","มีนาคม","เมษายน","พฤษภาคม","มิถุนายน","กรกฎาคม","สิงหาคม","กันยายน","ตุลาคม","พฤศจิกายน","ธันวาคม"];
-  var MONTHS_SHORT = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
-  var DOW = ["อา","จ","อ","พ","พฤ","ศ","ส"];
-  var DOW_FULL = ["อาทิตย์","จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์"];
+  var MONTHS = [T("มกราคม"),T("กุมภาพันธ์"),T("มีนาคม"),T("เมษายน"),T("พฤษภาคม"),T("มิถุนายน"),T("กรกฎาคม"),T("สิงหาคม"),T("กันยายน"),T("ตุลาคม"),T("พฤศจิกายน"),T("ธันวาคม")];
+  var MONTHS_SHORT = [T("ม.ค."),T("ก.พ."),T("มี.ค."),T("เม.ย."),T("พ.ค."),T("มิ.ย."),T("ก.ค."),T("ส.ค."),T("ก.ย."),T("ต.ค."),T("พ.ย."),T("ธ.ค.")];
+  var DOW = [T("อา"),T("จ"),T("อ"),T("พ"),T("พฤ"),T("ศ"),T("ส")];
+  var DOW_FULL = [T("อาทิตย์"),T("จันทร์"),T("อังคาร"),T("พุธ"),T("พฤหัสบดี"),T("ศุกร์"),T("เสาร์")];
   var CHANNELS = ["หน้าร้าน","Facebook","LINE","TikTok","Shopee/Lazada","ขายส่ง"];
   /* นคร ตัดออก 9 ก.ย. 69 — เลิกดูแลแล้ว รายการเก่าที่เคยติดสาขานี้ยังเปิดดูได้ แค่เลือกใหม่ไม่ได้ */
   /* "อื่นๆ" = งานที่ไม่ได้อยู่ในสาขา เช่น on tour / ออกบูธ / ออนไลน์ล้วน — ต้องมีให้เลือก ไม่งั้นงานพวกนี้ตกหล่น */
@@ -22,20 +39,20 @@
   var BRANCHES = ["Kan Hub","Kan Store สุราษฎร์","Kan Store ชุมพร","Kan Fashion","อื่นๆ"];
   var NO_BRANCH = "-";   /* ค่าพิเศษของตัวกรอง = รายการที่ยังไม่ระบุสาขา */
   // Central / สหไทย = ห้างข้างนอกที่เราไปลงของ ไม่ใช่สาขาเรา
-  var STATUS_LABEL = { plan:"วางแผน", live:"กำลังทำ", done:"จบแล้ว" };
+  var STATUS_LABEL = { plan:T("วางแผน"), live:T("กำลังทำ"), done:T("จบแล้ว") };
   /* ประเภทรายการ — สีของประเภทคงที่ (ไม่ใช่สีที่ผู้ใช้เลือกให้แต่ละรายการ) จะได้กวาดตาแล้วรู้ทันที */
   /* หมวดใหญ่ (kind) → หมวดย่อย (sub) · สีผูกกับหมวดย่อยตายตัว (นนท์ 27 ก.ย. 69) — ชุดเดียวกับ CAMPAIGN_SUBS ใน worker.js
      ค่า kind "campaign" ยังเป็นชื่อในฐานข้อมูล แต่หน้าเว็บเรียกว่า "Event / กิจกรรม" แล้ว */
   var KINDS = ["promo", "campaign", "content"];
-  var KIND_LABEL = { promo:"โปรโมชั่น", campaign:"Event / กิจกรรม", content:"คอนเทนต์" };
+  var KIND_LABEL = { promo:T("โปรโมชั่น"), campaign:T("Event / กิจกรรม"), content:T("คอนเทนต์") };
   var SUBS = [
-    { k:"promo",     kind:"promo",    th:"โปรโมชั่น",          c:"#1E9BF0" },
-    { k:"privilege", kind:"promo",    th:"สิทธิพิเศษ",          c:"#F2B705" },
-    { k:"newlot",    kind:"campaign", th:"ล็อตใหม่",            c:"#2FA84F" },
-    { k:"event",     kind:"campaign", th:"แคมเปญ / อีเว้นท์",   c:"#F28DB8" },
-    { k:"queue",     kind:"campaign", th:"จองคิว",              c:"#FF8A1F" },
-    { k:"closed",    kind:"campaign", th:"ปิดร้าน",             c:"#D6246E" },
-    { k:"content",   kind:"content",  th:"คอนเทนต์ โพสต์/วิดีโอ", c:"#8B5CF6" }
+    { k:"promo",     kind:"promo",    th:T("โปรโมชั่น"),          c:"#1E9BF0" },
+    { k:"privilege", kind:"promo",    th:T("สิทธิพิเศษ"),          c:"#F2B705" },
+    { k:"newlot",    kind:"campaign", th:T("ล็อตใหม่"),            c:"#2FA84F" },
+    { k:"event",     kind:"campaign", th:T("แคมเปญ / อีเว้นท์"),   c:"#F28DB8" },
+    { k:"queue",     kind:"campaign", th:T("จองคิว"),              c:"#FF8A1F" },
+    { k:"closed",    kind:"campaign", th:T("ปิดร้าน"),             c:"#D6246E" },
+    { k:"content",   kind:"content",  th:T("คอนเทนต์ โพสต์/วิดีโอ"), c:"#8B5CF6" }
   ];
   var SUB = {}; SUBS.forEach(function (x) { SUB[x.k] = x; });
   var SUB_OF_KIND = { promo:"promo", campaign:"event", content:"content" };
@@ -54,8 +71,8 @@
     var p = it.posts || { total:0, done:0 }, t = it.tasks || { total:0, open:0 };
     if (!p.total && !t.total) return "";
     return '<span class="cc-linkline">' +
-      (p.total ? '<span>โพสต์ <b>' + p.done + "/" + p.total + "</b></span>" : "") +
-      (t.total ? '<span>งาน <b>' + (t.open ? t.open + " ค้าง" : "ครบ") + "</b></span>" : "") + "</span>";
+      (p.total ? T('<span>โพสต์ <b>') + p.done + "/" + p.total + "</b></span>" : "") +
+      (t.total ? T('<span>งาน <b>') + (t.open ? t.open + T(" ค้าง") : T("ครบ")) + "</b></span>" : "") + "</span>";
   }
   function kindPill(it) { var x = subOf(it); return '<span class="cc-kpill" style="color:' + ink(x.c) + ';border-color:' + x.c + '">' + x.th + "</span>"; }
   var MAX_IMAGE_PX = 1400;
@@ -67,7 +84,7 @@
   /* layout = ปฏิทิน หรือ ตาราง (แบบ Lark Base) · group = ตารางจัดกลุ่มตามอะไร
      ตัวกรองประเภท/สาขาใช้ร่วมกันทั้งสองมุมมอง จะได้ไม่ต้องตั้งใหม่ตอนสลับ */
   /* ค่าเริ่มต้น = วันที่ (คุณออนทัก 27 ก.ย. 69: จัดตาม Week แล้วดูเหมือนจับวันผิด ขอเรียงตามวันแทน) */
-  var GROUPS = [["day", "วันที่"], ["week", "สัปดาห์"], ["month", "เดือน"], ["kind", "ประเภท"], ["branch", "สาขา"], ["status", "สถานะ"]];
+  var GROUPS = [["day", T("วันที่")], ["week", T("สัปดาห์")], ["month", T("เดือน")], ["kind", T("ประเภท")], ["branch", T("สาขา")], ["status", T("สถานะ")]];
   var GROUP_KEYS = GROUPS.map(function (g) { return g[0]; });
   var view = { mode:"month", month:new Date().getMonth(), kind:"", branch:"", layout:"cal", group:"day" };
   try { view.kind = KINDS.indexOf(localStorage.getItem("kan-cc-kind")) !== -1 ? localStorage.getItem("kan-cc-kind") : ""; } catch (e) {}
@@ -77,7 +94,7 @@
   /* สร้างโดย + โหมดสี (นนท์ 30 ต.ค. 69: แยกดูงานที่ตัวเองสร้าง · ชอบดูด้วยสี เทียบกับของคนอื่น/งานเก่า)
      เก็บแยกจาก view เพราะตอนสลับปี/เดือนบางจุดสร้าง view ใหม่ทั้งก้อน */
   var me = "";
-  var BY_OPTS = [["", "ทั้งหมด"], ["mine", "ฉัน"], ["others", "คนอื่น"], ["none", "ไม่ระบุ (งานเก่า)"]];
+  var BY_OPTS = [["", T("ทั้งหมด")], ["mine", T("ฉัน")], ["others", T("คนอื่น")], ["none", T("ไม่ระบุ (งานเก่า)")]];
   var BY_COLOR = { mine: "#2563EB", others: "#F97316", none: "#9CA3AF" };
   var byFilter = "", colorMode = "kind";
   try { var _by = localStorage.getItem("kan-cc-by"); byFilter = ["mine", "others", "none"].indexOf(_by) !== -1 ? _by : ""; } catch (e) {}
@@ -100,7 +117,7 @@
   function pool() {
     return items.filter(function (it) { return (!view.kind || kindOf(it) === view.kind) && inBranch(it, view.branch) && (!byFilter || byOf(it) === byFilter); });
   }
-  function branchLabel() { return view.branch === NO_BRANCH ? "ยังไม่ระบุสาขา" : view.branch; }
+  function branchLabel() { return view.branch === NO_BRANCH ? T("ยังไม่ระบุสาขา") : dn(view.branch); }
   var editingId = null;
   var pendingFiles = [];   // รูปที่เลือกไว้ตอนแคมเปญยังไม่ถูกบันทึก
   var online = true;       // ต่อ API ได้หรือไม่
@@ -114,7 +131,7 @@
       { headers: { "content-type": "application/json" } }, options || {}));
     var data = null;
     try { data = await res.json(); } catch (e) {}
-    if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+    if (!res.ok) throw new Error((data && T(data.error)) || ("HTTP " + res.status));
     return data;
   }
 
@@ -125,37 +142,37 @@
   }
   function stOf(it) { return STATUS[it.id] || null; }
   /* ข้อความสั้นบนแถบ: "ป้าย ผลิต 3/6 · โพสต์ 2/5 · งาน 1/3" — ว่าง = ยังไม่มีงานผูก */
-  var TASK_STATUS_TH = { todo: "รอทำ", doing: "กำลังทำ", review: "รอตรวจ", done: "เสร็จแล้ว", blocked: "ติดปัญหา" };
-  var CHAN_TH = { line: "LINE", fb: "Facebook", tiktok: "TikTok", ig: "Instagram", other: "ช่องอื่น" };
+  var TASK_STATUS_TH = { todo: T("รอทำ"), doing: T("กำลังทำ"), review: T("รอตรวจ"), done: T("เสร็จแล้ว"), blocked: T("ติดปัญหา") };
+  var CHAN_TH = { line: "LINE", fb: "Facebook", tiktok: "TikTok", ig: "Instagram", other: T("ช่องอื่น") };
   function hasMedia(st) { return !!(st && (st.signs.length || st.others.length || st.posts.total)); }
   function statusBrief(it) {
     var st = stOf(it);
     /* โปรฯ ทุกอันต้องมีสื่ออย่างน้อย LINE — ไม่มีอะไรผูกเลย = เตือนบนแถบ */
-    if (!hasMedia(st)) return '<span class="cc-st warn" data-tip="ยังไม่มีโพสต์ งานป้าย หรืองานอื่นผูกกับโปรฯ นี้เลย — โปรฯ ทุกอันต้องมีอย่างน้อยโพสต์ LINE">ยังไม่มีสื่อ</span>';
+    if (!hasMedia(st)) return T('<span class="cc-st warn" data-tip="ยังไม่มีโพสต์ งานป้าย หรืองานอื่นผูกกับโปรฯ นี้เลย — โปรฯ ทุกอันต้องมีอย่างน้อยโพสต์ LINE">ยังไม่มีสื่อ</span>');
     var parts = [];
     var line = st.chan && st.chan.line;
-    if (!line) parts.push('<span class="cc-st warn" data-tip="ยังไม่มีโพสต์ช่องทาง LINE สำหรับโปรฯ นี้ (มีเฉพาะช่องอื่น)">LINE ✗</span>');
+    if (!line) parts.push(T('<span class="cc-st warn" data-tip="ยังไม่มีโพสต์ช่องทาง LINE สำหรับโปรฯ นี้ (มีเฉพาะช่องอื่น)">LINE ✗</span>'));
     if (st.signs.length) {
       var worst = st.signs.slice().sort(function (a, b) { return a.stageIdx - b.stageIdx; })[0];
       var doneN = st.signs.filter(function (x) { return x.status === "done"; }).length;
       var lateS = st.signs.filter(function (x) { return x.late; }).length;
-      var tipS = "งานป้าย " + st.signs.length + " งาน · ติดตั้งเสร็จ " + doneN +
-        (doneN === st.signs.length ? "" : " · งานที่ช้าสุดอยู่ขั้น “" + worst.stageTh + "” (ผ่านแล้ว " + Math.max(0, worst.stageIdx) + " จาก " + worst.nStages + " ขั้น)") +
-        (lateS ? " · เลยกำหนด " + lateS + " งาน" : "");
-      parts.push('<span class="cc-st' + (lateS ? " late" : (doneN === st.signs.length ? " ok" : "")) + '" data-tip="' + esc(tipS) + '">ป้าย ' +
-        (st.signs.length > 1 ? st.signs.length + " · " : "") + (doneN === st.signs.length ? "ติดตั้งครบ" : esc(worst.stageTh) + (worst.nStages ? " " + Math.max(0, worst.stageIdx) + "/" + worst.nStages : "")) + "</span>");
+      var tipS = T("งานป้าย ") + st.signs.length + T(" งาน · ติดตั้งเสร็จ ") + doneN +
+        (doneN === st.signs.length ? "" : T(" · งานที่ช้าสุดอยู่ขั้น “") + T(worst.stageTh) + T("” (ผ่านแล้ว ") + Math.max(0, worst.stageIdx) + T(" จาก ") + worst.nStages + T(" ขั้น)")) +
+        (lateS ? T(" · เลยกำหนด ") + lateS + T(" งาน") : "");
+      parts.push('<span class="cc-st' + (lateS ? " late" : (doneN === st.signs.length ? " ok" : "")) + '" data-tip="' + esc(tipS) + T('">ป้าย ') +
+        (st.signs.length > 1 ? st.signs.length + " · " : "") + (doneN === st.signs.length ? T("ติดตั้งครบ") : esc(T(worst.stageTh)) + (worst.nStages ? " " + Math.max(0, worst.stageIdx) + "/" + worst.nStages : "")) + "</span>");
     }
     if (st.posts.total) {
-      var tipP = "โพสต์ที่ผูกกับโปรฯ นี้ " + st.posts.total + " โพสต์ · ลงแล้ว " + st.posts.done + " · ยังไม่ลง " + (st.posts.total - st.posts.done) +
-        (st.posts.late ? " (เลยวันที่ต้องลง " + st.posts.late + ")" : "") +
+      var tipP = T("โพสต์ที่ผูกกับโปรฯ นี้ ") + st.posts.total + T(" โพสต์ · ลงแล้ว ") + st.posts.done + T(" · ยังไม่ลง ") + (st.posts.total - st.posts.done) +
+        (st.posts.late ? T(" (เลยวันที่ต้องลง ") + st.posts.late + ")" : "") +
         (st.chan ? " · " + Object.keys(st.chan).map(function (k) { return CHAN_TH[k] + " " + st.chan[k].done + "/" + st.chan[k].total; }).join(", ") : "");
-      parts.push('<span class="cc-st' + (st.posts.late ? " late" : (st.posts.done === st.posts.total ? " ok" : "")) + '" data-tip="' + esc(tipP) + '">โพสต์ ' + st.posts.done + "/" + st.posts.total + "</span>");
+      parts.push('<span class="cc-st' + (st.posts.late ? " late" : (st.posts.done === st.posts.total ? " ok" : "")) + '" data-tip="' + esc(tipP) + T('">โพสต์ ') + st.posts.done + "/" + st.posts.total + "</span>");
     }
     if (st.others.length) {
       var od = st.others.filter(function (x) { return x.status === "done"; }).length;
       var lateO = st.others.filter(function (x) { return x.late; }).length;
-      var tipO = "งานอื่น (คลิป/คอนเทนต์/จัดร้าน) " + st.others.length + " งาน · เสร็จ " + od + (lateO ? " · เลยกำหนด " + lateO : "") + " — " + st.others.map(function (x) { return x.title + " (" + (TASK_STATUS_TH[x.status] || x.status) + ")"; }).join(", ");
-      parts.push('<span class="cc-st' + (lateO ? " late" : (od === st.others.length ? " ok" : "")) + '" data-tip="' + esc(tipO) + '">งาน ' + od + "/" + st.others.length + "</span>");
+      var tipO = T("งานอื่น (คลิป/คอนเทนต์/จัดร้าน) ") + st.others.length + T(" งาน · เสร็จ ") + od + (lateO ? T(" · เลยกำหนด ") + lateO : "") + " — " + st.others.map(function (x) { return x.title + " (" + (TASK_STATUS_TH[x.status] || x.status) + ")"; }).join(", ");
+      parts.push('<span class="cc-st' + (lateO ? " late" : (od === st.others.length ? " ok" : "")) + '" data-tip="' + esc(tipO) + T('">งาน ') + od + "/" + st.others.length + "</span>");
     }
     return parts.join("");
   }
@@ -211,22 +228,22 @@
   async function makeMedia(kind, it, btn) {
     var brs = (it.branches || []).filter(function (b) { return PAGE_OF[b]; });
     if (!brs.length) brs = ["Kan Store สุราษฎร์"];
-    btn.disabled = true; btn.textContent = "กำลังสร้าง…";
+    btn.disabled = true; btn.textContent = T("กำลังสร้าง…");
     try {
       var when = dayBefore(it.start);
       if (kind === "line") {
         var dates = lineDates(it), posts = [];
         dates.forEach(function (d) { brs.forEach(function (b) { posts.push(linePost(it, d, b)); }); });
         await api("/t/posts", { method: "POST", body: JSON.stringify({ posts: posts }) });
-        toast("สร้างโพสต์ LINE " + posts.length + " แถว (" + brs.join(", ") + (dates.length > 1 ? " · " + dates.length + " รอบ" : "") + ") ในตารางโพสต์แล้ว");
+        toast(T("สร้างโพสต์ LINE ") + posts.length + T(" แถว (") + brs.map(dn).join(", ") + (dates.length > 1 ? " · " + dates.length + T(" รอบ") : "") + T(") ในตารางโพสต์แล้ว"));
       } else {
         var due = new Date(parseISO(when)); due.setHours(18, 0, 0, 0);
         var tasks = brs.map(function (b) {
           return { title: "ป้ายโปรฯ " + it.name + " — " + b, taskType: "signage", assignees: [SIGN_OWNER], dueAt: due.toISOString(),
-                   campaignId: it.id, signBranch: b, detail: "สร้างจากปฏิทินการตลาด · โปรฯ " + fmtRange(it) };
+                   campaignId: it.id, signBranch: b, detail: "สร้างจากปฏิทินการตลาด · โปรฯ " + (EN ? it.start + " – " + (it.end || it.start) : fmtRange(it)) };
         });
         await api("/t/tasks", { method: "POST", body: JSON.stringify({ tasks: tasks }) });
-        toast("สร้างงานป้าย " + tasks.length + " งาน (" + brs.join(", ") + ") มอบพิซซ่าแล้ว");
+        toast(T("สร้างงานป้าย ") + tasks.length + T(" งาน (") + brs.map(dn).join(", ") + T(") มอบพิซซ่าแล้ว"));
       }
       await loadStatus();
       render();
@@ -234,8 +251,8 @@
       var anchor = document.querySelector('[data-open="' + it.id + '"]');
       if (anchor) { pinned = false; showHover([it], anchor, null); pinned = true; }
     } catch (e) {
-      btn.disabled = false; btn.textContent = "สร้างไม่สำเร็จ — ลองใหม่";
-      toast("สร้างไม่สำเร็จ: " + e.message);
+      btn.disabled = false; btn.textContent = T("สร้างไม่สำเร็จ — ลองใหม่");
+      toast(T("สร้างไม่สำเร็จ: ") + e.message);
     }
   }
   /* บล็อกสถานะเต็มในการ์ด: funnel จุดต่องานป้าย · โพสต์ · งานอื่น — กดแต่ละบรรทัดไปงานนั้น */
@@ -247,29 +264,29 @@
     var line = chan.line;
     h += '<div class="cc-media">' +
       (line
-        ? '<a class="cc-mchip' + (line.late ? " late" : (line.done === line.total ? " ok" : " some")) + '" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + '" title="โพสต์ LINE">LINE ลงแล้ว ' + line.done + "/" + line.total + (line.late ? " · เลยวัน " + line.late : "") + "</a>"
-        : '<button type="button" class="cc-mchip miss" data-mk="line" data-mkid="' + it.id + '" title="สร้างแถวโพสต์ LINE ในตารางโพสต์ให้ทุกสาขาของโปรฯ นี้ทันที">LINE ✗ — + สร้างโพสต์ LINE</button>') +
+        ? '<a class="cc-mchip' + (line.late ? " late" : (line.done === line.total ? " ok" : " some")) + '" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + T('" title="โพสต์ LINE">LINE ลงแล้ว ') + line.done + "/" + line.total + (line.late ? T(" · เลยวัน ") + line.late : "") + "</a>"
+        : '<button type="button" class="cc-mchip miss" data-mk="line" data-mkid="' + it.id + T('" title="สร้างแถวโพสต์ LINE ในตารางโพสต์ให้ทุกสาขาของโปรฯ นี้ทันที">LINE ✗ — + สร้างโพสต์ LINE</button>')) +
       Object.keys(chan).filter(function (k) { return k !== "line"; }).map(function (k) {
         var c = chan[k];
-        return '<a class="cc-mchip' + (c.late ? " late" : (c.done === c.total ? " ok" : " some")) + '" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + '">' + CHAN_TH[k] + " ลงแล้ว " + c.done + "/" + c.total + (c.late ? " · เลยวัน " + c.late : "") + "</a>";
+        return '<a class="cc-mchip' + (c.late ? " late" : (c.done === c.total ? " ok" : " some")) + '" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + '">' + CHAN_TH[k] + T(" ลงแล้ว ") + c.done + "/" + c.total + (c.late ? T(" · เลยวัน ") + c.late : "") + "</a>";
       }).join("") +
-      (st.signs.length ? "" : '<button type="button" class="cc-mchip miss" data-mk="sign" data-mkid="' + it.id + '" title="สร้างงานป้าย 6 ขั้นให้ทุกสาขาของโปรฯ นี้ทันที (มอบพิซซ่า เปลี่ยนได้)">ป้าย ✗ — + สร้างงานป้าย</button>') +
+      (st.signs.length ? "" : '<button type="button" class="cc-mchip miss" data-mk="sign" data-mkid="' + it.id + T('" title="สร้างงานป้าย 6 ขั้นให้ทุกสาขาของโปรฯ นี้ทันที (มอบพิซซ่า เปลี่ยนได้)">ป้าย ✗ — + สร้างงานป้าย</button>')) +
       "</div>";
     if (!hasMedia(st)) {
-      return h + '<div class="cc-stnote">ยังไม่มีสื่อผูกกับโปรฯ นี้เลย — กดปุ่มด้านบนสร้างได้ทันที หรือ <a href="' + TASKS_BASE + '#/new?campaign=' + it.id + '">สั่งงานอื่น</a></div></div>';
+      return h + T('<div class="cc-stnote">ยังไม่มีสื่อผูกกับโปรฯ นี้เลย — กดปุ่มด้านบนสร้างได้ทันที หรือ <a href="') + TASKS_BASE + '#/new?campaign=' + it.id + T('">สั่งงานอื่น</a></div></div>');
     }
     st.signs.forEach(function (x) {
       h += '<a class="cc-strow" href="' + TASKS_BASE + '#/task/' + x.id + '"><span class="cc-stname">' + esc(x.title) + "</span>" +
         '<span class="cc-fun">' + x.stages.map(function (sg, i) {
-          return '<i class="' + (sg.done ? "on" : (i === x.stageIdx ? "now" : "")) + (sg.review ? " rev" : "") + '" title="' + esc(sg.th) + '"></i>';
+          return '<i class="' + (sg.done ? "on" : (i === x.stageIdx ? "now" : "")) + (sg.review ? " rev" : "") + '" title="' + esc(T(sg.th)) + '"></i>';
         }).join("") + "</span>" +
-        '<span class="cc-stlbl' + (x.late ? " late" : (x.status === "done" ? " ok" : "")) + '">' + esc(x.stageTh) + (x.late ? " · เลยกำหนด" : "") + "</span></a>";
+        '<span class="cc-stlbl' + (x.late ? " late" : (x.status === "done" ? " ok" : "")) + '">' + esc(T(x.stageTh)) + (x.late ? T(" · เลยกำหนด") : "") + "</span></a>";
     });
-    if (st.posts.total) h += '<a class="cc-strow" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + '"><span class="cc-stname">โพสต์</span><span></span>' +
-      '<span class="cc-stlbl' + (st.posts.late ? " late" : (st.posts.done === st.posts.total ? " ok" : "")) + '">ลงแล้ว ' + st.posts.done + "/" + st.posts.total + (st.posts.late ? " · เลยวัน " + st.posts.late : "") + "</span></a>";
+    if (st.posts.total) h += '<a class="cc-strow" href="' + TASKS_BASE + '#/posts?campaign=' + it.id + T('"><span class="cc-stname">โพสต์</span><span></span>') +
+      '<span class="cc-stlbl' + (st.posts.late ? " late" : (st.posts.done === st.posts.total ? " ok" : "")) + T('">ลงแล้ว ') + st.posts.done + "/" + st.posts.total + (st.posts.late ? T(" · เลยวัน ") + st.posts.late : "") + "</span></a>";
     st.others.forEach(function (x) {
       h += '<a class="cc-strow" href="' + TASKS_BASE + '#/task/' + x.id + '"><span class="cc-stname">' + esc(x.title) + "</span><span></span>" +
-        '<span class="cc-stlbl' + (x.late ? " late" : (x.status === "done" ? " ok" : "")) + '">' + (TASK_STATUS_TH[x.status] || x.status) + (x.late ? " · เลยกำหนด" : "") + "</span></a>";
+        '<span class="cc-stlbl' + (x.late ? " late" : (x.status === "done" ? " ok" : "")) + '">' + (TASK_STATUS_TH[x.status] || x.status) + (x.late ? T(" · เลยกำหนด") : "") + "</span></a>";
     });
     return h + "</div>";
   }
@@ -304,7 +321,7 @@
   function parseISO(s) { var p = String(s || "").split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function todayISO() { var t = new Date(); return iso(t.getFullYear(), t.getMonth(), t.getDate()); }
   function daysIn(y, m) { return new Date(y, m + 1, 0).getDate(); }
-  function be(y) { return y + 543; }
+  function be(y) { return I18N.year(y); }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
@@ -397,11 +414,11 @@
     return { w: day <= 9 ? 1 : day <= 16 ? 2 : day <= 23 ? 3 : 4, y: y, m: m, carried: false };
   }
   function wTag(dISO) { var x = wInfo(dISO); return "W" + x.w + (x.carried ? " " + MONTHS_SHORT[x.m] : ""); }
-  function dayTag(dISO) { var d = parseISO(dISO); return wTag(dISO) + " · วัน" + DOW_FULL[d.getDay()]; }
+  function dayTag(dISO) { var d = parseISO(dISO); return wTag(dISO) + T(" · วัน") + DOW_FULL[d.getDay()]; }
   function hhmm(t) { return String(t || "").replace(":", "."); }
   function timeText(sc) {
     if (!sc || (!sc.t1 && !sc.t2)) return "";
-    return sc.t1 && sc.t2 ? hhmm(sc.t1) + "–" + hhmm(sc.t2) + " น." : (sc.t1 ? "เริ่ม " + hhmm(sc.t1) + " น." : "ถึง " + hhmm(sc.t2) + " น.");
+    return sc.t1 && sc.t2 ? hhmm(sc.t1) + "–" + hhmm(sc.t2) + T(" น.") : (sc.t1 ? T("เริ่ม ") + hhmm(sc.t1) + T(" น.") : T("ถึง ") + hhmm(sc.t2) + T(" น."));
   }
   function segText(a, b) {
     var x = parseISO(a), y = parseISO(b || a);
@@ -412,7 +429,7 @@
   /* วัน จ อ พ ติดกันย่อเป็น "จ–พ" · อา นับเป็นวันสุดท้ายของสัปดาห์ จะได้อ่าน "ศ–อา" ได้ */
   function daysText(days) {
     var order = [1, 2, 3, 4, 5, 6, 0], on = order.filter(function (d) { return days.indexOf(d) !== -1; });
-    if (on.length === 7) return "ทุกวัน";
+    if (on.length === 7) return T("ทุกวัน");
     var parts = [], i = 0;
     while (i < on.length) {
       var j = i;
@@ -420,7 +437,7 @@
       parts.push(j - i >= 2 ? DOW[on[i]] + "–" + DOW[on[j]] : on.slice(i, j + 1).map(function (d) { return DOW[d]; }).join(", "));
       i = j + 1;
     }
-    return "ทุก " + parts.join(", ");
+    return T("ทุก ") + parts.join(", ");
   }
   /* ข้อความช่วงวันของรายการที่มีตารางวัน — ว่าง = รายการแบบช่วงเดียวธรรมดา */
   function schedText(it) {
@@ -428,17 +445,17 @@
     if (sc && isMonthPlan(it)) {
       var mA = parseISO(it.start), tm = timeText(sc);
       var head = sc.rep && sc.rep.type === "monthly" && sc.rep.until
-        ? "ทั้งเดือน ทุกเดือน · " + MONTHS_SHORT[mA.getMonth()] + " – " + MONTHS_SHORT[parseISO(sc.rep.until).getMonth()] + " " + String(be(parseISO(sc.rep.until).getFullYear())).slice(2)
-        : "ทั้งเดือน" + MONTHS[mA.getMonth()];
+        ? T("ทั้งเดือน ทุกเดือน · ") + MONTHS_SHORT[mA.getMonth()] + " – " + MONTHS_SHORT[parseISO(sc.rep.until).getMonth()] + " " + String(be(parseISO(sc.rep.until).getFullYear())).slice(2)
+        : T("ทั้งเดือน") + MONTHS[mA.getMonth()];
       return head + (tm ? " · " + tm : "");
     }
     if (!sc || !sc.ranges || isMonthPlan(it)) return "";
     var rep = sc.rep || { type: "none" }, t = timeText(sc), txt;
     if (rep.type === "weekly") txt = daysText(rep.days || []) + " · " + segText(sc.ranges[0].s, rep.until);
-    else if (rep.type === "monthly") txt = "ทุกเดือน วันที่ " + sc.ranges.map(function (r) {
+    else if (rep.type === "monthly") txt = T("ทุกเดือน วันที่ ") + sc.ranges.map(function (r) {
         var a = parseISO(r.s).getDate(), b = parseISO(r.e || r.s).getDate();
         return a === b ? a : a + "–" + b;
-      }).join(", ") + " · ถึง " + segText(rep.until);
+      }).join(", ") + T(" · ถึง ") + segText(rep.until);
     else txt = sc.ranges.map(function (r) { return segText(r.s, r.e); }).join(", ");
     return txt + (t ? " · " + t : "");
   }
@@ -450,7 +467,7 @@
     if (isMonthPlan(it)) {
       var b0 = parseISO(it.end);
       if (a.getMonth() === b0.getMonth() && a.getFullYear() === b0.getFullYear()) {
-        return "ทั้งเดือน" + MONTHS[a.getMonth()];
+        return T("ทั้งเดือน") + MONTHS[a.getMonth()];
       }
     }
     /* ใส่ชื่อวันย่อด้วย ทีมนัดงานกันเป็น "จันทร์นี้/ศุกร์หน้า" ไม่ใช่เป็นวันที่ */
@@ -500,7 +517,7 @@
     renderByBar();
     renderViewBar();
     renderSoon();
-    $("ccYear").innerHTML = be(year) + "<small>ค.ศ. " + year + "</small>";
+    $("ccYear").innerHTML = (EN ? String(year) : be(year) + "<small>ค.ศ. " + year + "</small>");
     renderStats();
     if (view.layout === "grid") {
       renderGrid();
@@ -523,7 +540,7 @@
     var el = $("ccViewBar");
     if (!el) return;
     el.innerHTML = view.layout !== "grid" ? "" :
-      '<span class="cc-kindlbl">จัดกลุ่มตาม</span>' + GROUPS.filter(function (g) {
+      T('<span class="cc-kindlbl">จัดกลุ่มตาม</span>') + GROUPS.filter(function (g) {
         /* จัดกลุ่มตามเดือนในมุมมองเดือนเดียวไม่มีประโยชน์ — ได้กลุ่มเดียวเสมอ */
         return !(g[0] === "month" && view.mode === "month");
       }).map(function (g) {
@@ -540,10 +557,10 @@
     var plan = list.filter(function (i) { return i.status === "plan"; }).length;
     var budget = list.reduce(function (s, i) { return s + (Number(i.budget) || 0); }, 0);
     $("ccStats").innerHTML =
-      card("รายการทั้งปี", list.length, "รายการ") +
-      card("กำลังทำอยู่วันนี้", running, "รายการ", running > 0) +
-      card("ยังไม่เริ่ม", plan, "รายการ") +
-      card("งบรวมทั้งปี", '<span class="cur">฿</span>' + baht(budget), "");
+      card(T("รายการทั้งปี"), list.length, T("รายการ")) +
+      card(T("กำลังทำอยู่วันนี้"), running, T("รายการ"), running > 0) +
+      card(T("ยังไม่เริ่ม"), plan, T("รายการ")) +
+      card(T("งบรวมทั้งปี"), T('<span class="cur">฿</span>') + baht(budget), "");
   }
   function card(k, v, u, hot) {
     return '<div class="cc-stat' + (hot ? " live" : "") + '"><div class="k">' + k + "</div>" +
@@ -572,7 +589,7 @@
       }
       out += '<button class="cc-month' + (cur ? " cur" : "") + '" data-month="' + m + '">' +
              "<h3>" + MONTHS[m] + '<span class="cnt' + (list.length ? " has" : "") + '">' +
-             (list.length ? list.length + " รายการ" : "—") + "</span></h3>" +
+             (list.length ? list.length + T(" รายการ") : "—") + "</span></h3>" +
              '<div class="cc-mini">' + DOW.map(function (x) { return "<span>" + x + "</span>"; }).join("") + cells + "</div></button>";
     }
     $("ccView").innerHTML = out + "</div>";
@@ -582,8 +599,8 @@
   function monthNav(h2) {
     var arrow = function (d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>'; };
     var prevM = (view.month + 11) % 12, nextM = (view.month + 1) % 12;
-    return '<div class="cc-mnav"><button type="button" class="cc-mstep" data-mstep="-1" title="' + MONTHS[prevM] + '" aria-label="เดือนก่อน (' + MONTHS[prevM] + ')">' + arrow("M15 18l-6-6 6-6") + "</button>" +
-      h2 + '<button type="button" class="cc-mstep" data-mstep="1" title="' + MONTHS[nextM] + '" aria-label="เดือนถัดไป (' + MONTHS[nextM] + ')">' + arrow("M9 18l6-6-6-6") + "</button></div>";
+    return '<div class="cc-mnav"><button type="button" class="cc-mstep" data-mstep="-1" title="' + MONTHS[prevM] + T('" aria-label="เดือนก่อน (') + MONTHS[prevM] + ')">' + arrow("M15 18l-6-6 6-6") + "</button>" +
+      h2 + '<button type="button" class="cc-mstep" data-mstep="1" title="' + MONTHS[nextM] + T('" aria-label="เดือนถัดไป (') + MONTHS[nextM] + ')">' + arrow("M9 18l6-6-6-6") + "</button></div>";
   }
   function renderMonth() {
     var m = view.month, days = daysIn(year, m), lead = new Date(year, m, 1).getDay();
@@ -639,10 +656,10 @@
         // เซลล์ต้องไม่เป็น <button> เพราะแถบข้างในก็เป็นปุ่ม — ปุ่มซ้อนปุ่มทำให้เบราว์เซอร์ตัดโครงทิ้ง
         cells += '<div class="cc-cell' + (inMonth ? "" : " out") + (dow === 0 || dow === 6 ? " we" : "") + (dISO === tISO ? " today" : "") +
           '" style="grid-column:' + (d + 1) + ';grid-row:1 / span ' + (nLanes + 2) + '"' +
-          (inMonth ? ' data-day="' + dISO + '" role="button" tabindex="0" aria-label="เพิ่มรายการวันที่ ' + dt2.getDate() + '"' : "") + "></div>";
+          (inMonth ? ' data-day="' + dISO + T('" role="button" tabindex="0" aria-label="เพิ่มรายการวันที่ ') + dt2.getDate() + '"' : "") + "></div>";
         nums += '<span class="cc-dnum' + (dISO === tISO ? " today" : "") + (inMonth ? "" : " out") + '" style="grid-column:' + (d + 1) + ';grid-row:1">' + dt2.getDate() +
-          (inMonth && [carryDays(dt2.getFullYear(), dt2.getMonth()) + 1, 10, 17, 24].indexOf(dt2.getDate()) !== -1 ? '<i class="cc-wtag" title="' + wTag(dISO) + ' เริ่มวันนี้">' + wTag(dISO) + "</i>" : "") + "</span>";
-        if (hidden[d]) mores += '<button type="button" class="cc-more" style="grid-column:' + (d + 1) + ';grid-row:' + (nLanes + 2) + '" data-daypeek="' + dISO + '" data-dayopen="' + dISO + '">+ อีก ' + hidden[d] + "</button>";
+          (inMonth && [carryDays(dt2.getFullYear(), dt2.getMonth()) + 1, 10, 17, 24].indexOf(dt2.getDate()) !== -1 ? '<i class="cc-wtag" title="' + wTag(dISO) + T(' เริ่มวันนี้">') + wTag(dISO) + "</i>" : "") + "</span>";
+        if (hidden[d]) mores += '<button type="button" class="cc-more" style="grid-column:' + (d + 1) + ';grid-row:' + (nLanes + 2) + '" data-daypeek="' + dISO + '" data-dayopen="' + dISO + T('">+ อีก ') + hidden[d] + "</button>";
       }
       var barsH = bars.map(function (b) {
         var it = b.it, col = colorOf(it);
@@ -650,8 +667,8 @@
         return '<button class="cc-bar' + (b.contL ? " contl" : "") + (b.contR ? " contr" : "") + (sel.indexOf(it.id) !== -1 ? " sel" : "") + '" data-open="' + it.id +
           '" style="grid-column:' + (b.c0 + 1) + ' / ' + (b.c1 + 2) + ';grid-row:' + (b.lane + 2) + ';background:' + tint(col, .2) + ';color:' + ink(col) + ';border-left-color:' + col + '"' +
           ' title="' + esc(it.name) + " · " + fullRange(it) + '">' + kindDot(it) + "<b>" + esc(shortName(it.name)) + "</b>" +
-          (b.c1 - b.c0 >= 1 ? statusBrief(it) : (hasMedia(stOf(it)) ? "" : '<span class="cc-st warn" title="ยังไม่มีสื่อ">!</span>')) +
-          (it.branches && it.branches.length && b.c1 - b.c0 >= 3 ? '<small>' + esc(it.branches.join(" · ")) + "</small>" : "") + "</button>";
+          (b.c1 - b.c0 >= 1 ? statusBrief(it) : (hasMedia(stOf(it)) ? "" : T('<span class="cc-st warn" title="ยังไม่มีสื่อ">!</span>'))) +
+          (it.branches && it.branches.length && b.c1 - b.c0 >= 3 ? '<small>' + esc(it.branches.map(dn).join(" · ")) + "</small>" : "") + "</button>";
       }).join("");
       weeks += '<div class="cc-week" style="grid-template-rows:auto repeat(' + nLanes + ', auto) minmax(18px, 1fr)">' + cells + nums + barsH + mores + "</div>";
     }
@@ -663,18 +680,18 @@
           return '<button class="cc-mplan" data-edit="' + it.id + '" style="border-left-color:' + colorOf(it) + '">' +
                  kindPill(it) + '<span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span>" +
                  "<b>" + esc(shortName(it.name)) + "</b>" +
-                 (it.branches && it.branches.length ? '<span class="cc-mplan-br">' + it.branches.map(esc).join(" · ") + "</span>" : "") +
+                 (it.branches && it.branches.length ? '<span class="cc-mplan-br">' + it.branches.map(escD).join(" · ") + "</span>" : "") +
                  "</button>";
         }).join("") + "</div>"
       : "";
 
     $("ccView").innerHTML =
       '<div class="cc-monthbar">' +
-        '<button class="cc-back" id="ccBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>ทั้งปี ' + be(year) + "</button>" +
+        T('<button class="cc-back" id="ccBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>ทั้งปี ') + be(year) + "</button>" +
         monthNav("<h2>" + MONTHS[m] + " " + be(year) + "</h2>") +
-        '<span class="cc-mbtns"><button class="cc-btn' + (selMode ? " on" : "") + '" data-selmode="1" title="คลิกแถบในปฏิทินเพื่อเลือก แล้วแก้ทีเดียวจากแถบด้านล่าง">' +
-          (selMode ? "เสร็จ (ปิดโหมดเลือก)" : "เลือกหลายรายการ") + "</button>" +
-        '<button class="cc-btn" data-newmonth="1">+ แผนทั้งเดือนนี้</button></span>' +
+        '<span class="cc-mbtns"><button class="cc-btn' + (selMode ? " on" : "") + T('" data-selmode="1" title="คลิกแถบในปฏิทินเพื่อเลือก แล้วแก้ทีเดียวจากแถบด้านล่าง">') +
+          (selMode ? T("เสร็จ (ปิดโหมดเลือก)") : T("เลือกหลายรายการ")) + "</button>" +
+        T('<button class="cc-btn" data-newmonth="1">+ แผนทั้งเดือนนี้</button></span>') +
       "</div>" + banner +
       '<div class="cc-cal' + (selMode ? " cc-selmode" : "") + '"><div class="cc-dow">' + DOW.map(function (x) { return "<div>" + x + "</div>"; }).join("") +
       '</div><div class="cc-weeks">' + cells + "</div></div>" +
@@ -715,7 +732,7 @@
     }
     if (mode === "day") {
       var plansD = list.filter(isMonthPlan);
-      if (plansD.length) bucket("d:month", "แผนทั้งเดือน", "ไม่ผูกกับวันไหน", { scope: "month" }, "0").items = plansD;
+      if (plansD.length) bucket("d:month", T("แผนทั้งเดือน"), T("ไม่ผูกกับวันไหน"), { scope: "month" }, "0").items = plansD;
       list.filter(function (it) { return !isMonthPlan(it); }).forEach(function (it) {
         var d = firstIn(it), dd = parseISO(d);
         bucket("d:" + d, DOW[dd.getDay()] + ". " + dd.getDate() + " " + MONTHS_SHORT[dd.getMonth()], "",
@@ -723,13 +740,13 @@
       });
       /* วันนี้ต้องมีช่องให้พิมพ์เสมอ */
       var tD = todayISO();
-      if (tD >= mA && tD <= mB) { var td0 = parseISO(tD); bucket("d:" + tD, "วันนี้ · " + DOW[td0.getDay()] + ". " + td0.getDate() + " " + MONTHS_SHORT[td0.getMonth()], "", { start: tD, end: tD }, tD); }
+      if (tD >= mA && tD <= mB) { var td0 = parseISO(tD); bucket("d:" + tD, T("วันนี้ · ") + DOW[td0.getDay()] + ". " + td0.getDate() + " " + MONTHS_SHORT[td0.getMonth()], "", { start: tD, end: tD }, tD); }
       out.sort(function (a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0; });
     } else if (mode === "week") {
       /* แผนทั้งเดือนไม่มี W แยกไว้กลุ่มบนสุด ไม่ปนกับรายการรายสัปดาห์ */
       var plans = list.filter(isMonthPlan);
       if (plans.length) {
-        var g0 = bucket("w:month", "แผนทั้งเดือน", "ไม่ผูกกับสัปดาห์ไหน", { scope: "month" }, "0");
+        var g0 = bucket("w:month", T("แผนทั้งเดือน"), T("ไม่ผูกกับสัปดาห์ไหน"), { scope: "month" }, "0");
         g0.items = plans;
       }
       /* สัปดาห์ = W1–W4 ของเดือน (1–9 · 10–16 · 17–23 · 24–สิ้นเดือน) · ใช้วันแรกที่มีผลในเดือนที่เปิดอยู่ */
@@ -737,8 +754,8 @@
         var x = wInfo(dISO), r = wRange(x.y, x.m, x.w);
         /* สัปดาห์ที่คาบเดือน: เปิดดูเดือนถัดไปอยู่แล้วเจอหัว "W4 กันยายน" จะดูเหมือนจับวันผิด → บอกให้ชัดว่าเป็นวันต้นเดือนนี้ที่นับรวมกับ W4 เดือนก่อน */
         var carry = view.mode === "month" && x.m !== view.month;
-        var lbl = carry ? "W4 " + MONTHS_SHORT[x.m] + " (ต่อถึง " + segText(mA, r[1] < mB ? r[1] : mB) + ")" : "W" + x.w + " · " + MONTHS[x.m];
-        var sub = carry ? "สัปดาห์ที่คาบเดือน นับรวมกับ W4 ของ" + MONTHS[x.m] + " · " + segText(r[0], r[1]) : segText(r[0], r[1]);
+        var lbl = carry ? "W4 " + MONTHS_SHORT[x.m] + T(" (ต่อถึง ") + segText(mA, r[1] < mB ? r[1] : mB) + ")" : "W" + x.w + " · " + MONTHS[x.m];
+        var sub = carry ? T("สัปดาห์ที่คาบเดือน นับรวมกับ W4 ของ") + MONTHS[x.m] + " · " + segText(r[0], r[1]) : segText(r[0], r[1]);
         return bucket("w:" + r[0], lbl, sub, { start: r[0], end: r[1] }, r[0]);
       }
       list.filter(function (it) { return !isMonthPlan(it); }).forEach(function (it) { wBucket(firstIn(it)).items.push(it); });
@@ -762,7 +779,7 @@
       });
       list.forEach(function (it) { var g = map["k:" + subOf(it).k]; if (g) g.items.push(it); });
     } else if (mode === "branch") {
-      (view.branch && view.branch !== NO_BRANCH ? [view.branch] : BRANCHES).forEach(function (b) { bucket("b:" + b, b, "", { branch: b }); });
+      (view.branch && view.branch !== NO_BRANCH ? [view.branch] : BRANCHES).forEach(function (b) { bucket("b:" + b, dn(b), "", { branch: b }); });
       var loose = [];
       list.forEach(function (it) {
         var brs = (it.branches || []).filter(function (b) { return map["b:" + b]; });
@@ -770,7 +787,7 @@
         if (brs.length) brs.forEach(function (b) { map["b:" + b].items.push(it); });
         else loose.push(it);
       });
-      if (loose.length || view.branch === NO_BRANCH) bucket("b:none", "ยังไม่ระบุสาขา", "", {}).items = loose;
+      if (loose.length || view.branch === NO_BRANCH) bucket("b:none", T("ยังไม่ระบุสาขา"), "", {}).items = loose;
     } else {
       ["plan", "live", "done"].forEach(function (st) { bucket("s:" + st, STATUS_LABEL[st], "", { status: st }); });
       list.forEach(function (it) { var g = map["s:" + (it.status || "plan")]; if (g) g.items.push(it); });
@@ -782,22 +799,22 @@
   function gridRow(it) {
     var brs = (it.branches || []), chs = (it.channels || []);
     return '<tr data-gid="' + it.id + '" class="' + (sel.indexOf(it.id) !== -1 ? "sel" : "") + '" style="border-left:3px solid ' + colorOf(it) + '">' +
-      '<td class="cc-gsel"><input type="checkbox" data-sel="' + it.id + '"' + (sel.indexOf(it.id) !== -1 ? " checked" : "") + ' aria-label="เลือก ' + esc(it.name) + '"></td>' +
-      '<td class="nm" data-cell="name" title="กดเพื่อแก้ชื่อ">' + kindDot(it) + '<span class="cc-gname">' + esc(it.name) + "</span>" +
+      '<td class="cc-gsel"><input type="checkbox" data-sel="' + it.id + '"' + (sel.indexOf(it.id) !== -1 ? " checked" : "") + T(' aria-label="เลือก ') + esc(it.name) + '"></td>' +
+      T('<td class="nm" data-cell="name" title="กดเพื่อแก้ชื่อ">') + kindDot(it) + '<span class="cc-gname">' + esc(it.name) + "</span>" +
         linkLine(it) + (it.note ? '<div class="cc-note">' + esc(it.note) + "</div>" : "") + "</td>" +
-      '<td data-cell="kind" title="กดเพื่อเปลี่ยนประเภท">' + kindPill(it) + "</td>" +
-      '<td class="dt" data-cell="range" title="กดเพื่อแก้ช่วงวัน">' + fmtRange(it) + "</td>" +
-      '<td data-cell="status" title="กดเพื่อเปลี่ยนสถานะ"><span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span></td>" +
-      '<td data-cell="branches" title="กดเพื่อแก้สาขา"><div class="cc-tags">' +
-        (brs.length ? brs.map(function (b) { return '<span class="cc-tag">' + esc(b) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>') + "</div></td>" +
-      '<td data-cell="channels" title="กดเพื่อแก้ช่องทาง"><div class="cc-tags">' +
-        (chs.length ? chs.map(function (c) { return '<span class="cc-tag">' + esc(c) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>') + "</div></td>" +
-      '<td class="dt" data-cell="budget" title="กดเพื่อแก้งบ">' + (it.budget ? "฿ " + baht(it.budget) : '<span class="cc-gmute">—</span>') + "</td>" +
-      '<td data-cell="owner" title="กดเพื่อแก้ผู้รับผิดชอบ">' + (it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') + "</td>" +
+      T('<td data-cell="kind" title="กดเพื่อเปลี่ยนประเภท">') + kindPill(it) + "</td>" +
+      T('<td class="dt" data-cell="range" title="กดเพื่อแก้ช่วงวัน">') + fmtRange(it) + "</td>" +
+      T('<td data-cell="status" title="กดเพื่อเปลี่ยนสถานะ"><span class="cc-pill ') + it.status + '">' + STATUS_LABEL[it.status] + "</span></td>" +
+      T('<td data-cell="branches" title="กดเพื่อแก้สาขา"><div class="cc-tags">') +
+        (brs.length ? brs.map(function (b) { return '<span class="cc-tag">' + escD(b) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>') + "</div></td>" +
+      T('<td data-cell="channels" title="กดเพื่อแก้ช่องทาง"><div class="cc-tags">') +
+        (chs.length ? chs.map(function (c) { return '<span class="cc-tag">' + escD(c) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>') + "</div></td>" +
+      T('<td class="dt" data-cell="budget" title="กดเพื่อแก้งบ">') + (it.budget ? T("฿ ") + baht(it.budget) : '<span class="cc-gmute">—</span>') + "</td>" +
+      T('<td data-cell="owner" title="กดเพื่อแก้ผู้รับผิดชอบ">') + (it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') + "</td>" +
       '<td class="cc-gend"><span class="cc-gst">' + statusBrief(it) + "</span>" +
-        '<button type="button" class="cc-icon" data-dup="' + it.id + '" aria-label="ทำสำเนา" title="ก๊อปอันนี้เป็นรายการใหม่ (รวมรูป) แล้วค่อยแก้วันที่">' +
+        '<button type="button" class="cc-icon" data-dup="' + it.id + T('" aria-label="ทำสำเนา" title="ก๊อปอันนี้เป็นรายการใหม่ (รวมรูป) แล้วค่อยแก้วันที่">') +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>' +
-        '<button type="button" class="cc-icon" data-edit="' + it.id + '" aria-label="เปิดรายละเอียด" title="เปิดรายละเอียดทั้งหมด">' +
+        '<button type="button" class="cc-icon" data-edit="' + it.id + T('" aria-label="เปิดรายละเอียด" title="เปิดรายละเอียดทั้งหมด">') +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button></td>' +
       "</tr>";
   }
@@ -805,35 +822,35 @@
   function renderGrid() {
     var list = view.mode === "month" ? ofMonth(view.month) : ofYear();
     var groups = gridGroups(list);
-    var what = "รายการ";
+    var what = T("รายการ");
     var body = groups.map(function (g) {
       var off = !!collapsed[g.key];
       var money = g.items.reduce(function (a, it) { return a + (Number(it.budget) || 0); }, 0);
       var allOn = g.items.length && g.items.every(function (it) { return sel.indexOf(it.id) !== -1; });
       var head = '<tr class="cc-grp' + (off ? " off" : "") + '"><td class="cc-gsel">' +
-        (g.items.length ? '<input type="checkbox" data-selgrp="' + esc(g.key) + '"' + (allOn ? " checked" : "") + ' aria-label="เลือกทั้งกลุ่ม ' + esc(g.label) + '" title="เลือกทั้งกลุ่ม">' : "") +
+        (g.items.length ? '<input type="checkbox" data-selgrp="' + esc(g.key) + '"' + (allOn ? " checked" : "") + T(' aria-label="เลือกทั้งกลุ่ม ') + esc(g.label) + T('" title="เลือกทั้งกลุ่ม">') : "") +
         '</td><td colspan="' + (GRID_COLS - 1) + '">' +
         '<button type="button" class="cc-grpb" data-grpkey="' + esc(g.key) + '">' +
         '<svg class="cc-grpcar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>' +
         "<b>" + esc(g.label) + "</b>" + (g.sub ? '<span class="cc-grpsub">' + esc(g.sub) + "</span>" : "") +
         '<span class="cc-kn">' + g.items.length + "</span>" +
-        (money ? '<span class="cc-grpsum">฿ ' + baht(money) + "</span>" : "") + "</button></td></tr>";
+        (money ? T('<span class="cc-grpsum">฿ ') + baht(money) + "</span>" : "") + "</button></td></tr>";
       if (off) return "<tbody>" + head + "</tbody>";
       var rows = g.items.map(gridRow).join("");
       /* แถวพิมพ์เพิ่ม — ค่าของกลุ่มถูกเติมให้เอง (สัปดาห์ไหน ประเภทอะไร สาขาไหน) */
       var add = '<tr class="cc-gadd"><td colspan="' + GRID_COLS + '">' +
-        '<button type="button" class="cc-gaddb" data-gadd="' + esc(g.key) + '">+ เพิ่ม' + esc(what) + "ใน" + esc(g.label) + "</button></td></tr>";
+        '<button type="button" class="cc-gaddb" data-gadd="' + esc(g.key) + T('">+ เพิ่ม') + esc(what) + T("ใน") + esc(g.label) + "</button></td></tr>";
       return "<tbody>" + head + rows + add + "</tbody>";
     }).join("");
 
-    var title = (view.mode === "month" ? MONTHS[view.month] + " " + be(year) : "ทั้งปี " + be(year)) +
+    var title = (view.mode === "month" ? MONTHS[view.month] + " " + be(year) : T("ทั้งปี ") + be(year)) +
       (view.branch ? " · " + branchLabel() : "");
     var bar = '<div class="cc-monthbar">' +
       (view.mode === "month"
-        ? '<button class="cc-back" id="ccBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>ทั้งปี ' + be(year) + "</button>"
-        : '<span class="cc-gallmo">เลือกเดือนเพื่อดูเฉพาะเดือนนั้น</span>') +
+        ? T('<button class="cc-back" id="ccBack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>ทั้งปี ') + be(year) + "</button>"
+        : T('<span class="cc-gallmo">เลือกเดือนเพื่อดูเฉพาะเดือนนั้น</span>')) +
       (view.mode === "month" ? monthNav("<h2>" + esc(title) + "</h2>") : "<h2>" + esc(title) + "</h2>") +
-      '<button class="cc-btn" data-new="1">+ เพิ่มรายการ</button></div>';
+      T('<button class="cc-btn" data-new="1">+ เพิ่มรายการ</button></div>');
 
     var months = view.mode === "month" ? "" :
       '<div class="cc-gmonths">' + MONTHS_SHORT.map(function (mn, m) {
@@ -845,11 +862,11 @@
     $("ccView").innerHTML = bar + months +
       (list.length || groups.length
         ? '<div class="cc-tablewrap cc-gridwrap"><table class="cc-table cc-gtab"><thead><tr>' +
-          '<th class="cc-gsel"></th>' + "<th>ชื่อ</th><th>ประเภท</th><th>ช่วงวัน</th><th>สถานะ</th><th>สาขา</th><th>ช่องทาง</th><th>งบ</th><th>ผู้รับผิดชอบ</th><th>สื่อที่ผูกไว้</th>" +
+          '<th class="cc-gsel"></th>' + T("<th>ชื่อ</th><th>ประเภท</th><th>ช่วงวัน</th><th>สถานะ</th><th>สาขา</th><th>ช่องทาง</th><th>งบ</th><th>ผู้รับผิดชอบ</th><th>สื่อที่ผูกไว้</th>") +
           "</tr></thead>" + body + "</table></div>" +
-          '<p class="cc-ghint">ติ๊กช่องหน้าแถวเพื่อแก้หลายรายการทีเดียว (Shift = เลือกเป็นช่วง · สูงสุด ' + MAX_SEL + ' รายการ) · กดที่ช่องเพื่อแก้ได้เลย · กดหัวกลุ่มเพื่อพับ · ปุ่ม + ท้ายกลุ่มจะเติม W/ประเภท/สาขาให้เอง · W1 = อาทิตย์แรก–9 · W2 = 10–16 · W3 = 17–23 · W4 = 24–สิ้นเดือน (สัปดาห์ที่คาบไปเดือนหน้านับเป็น W4 ของเดือนนี้ทั้งสัปดาห์)</p>'
-        : '<div class="cc-empty"><p>ยังไม่มี' + esc(what) + "ในช่วงนี้</p>" +
-          '<button class="cc-btn primary" data-new="1">เพิ่ม' + esc(what) + "</button></div>");
+          T('<p class="cc-ghint">ติ๊กช่องหน้าแถวเพื่อแก้หลายรายการทีเดียว (Shift = เลือกเป็นช่วง · สูงสุด ') + MAX_SEL + T(' รายการ) · กดที่ช่องเพื่อแก้ได้เลย · กดหัวกลุ่มเพื่อพับ · ปุ่ม + ท้ายกลุ่มจะเติม W/ประเภท/สาขาให้เอง · W1 = อาทิตย์แรก–9 · W2 = 10–16 · W3 = 17–23 · W4 = 24–สิ้นเดือน (สัปดาห์ที่คาบไปเดือนหน้านับเป็น W4 ของเดือนนี้ทั้งสัปดาห์)</p>')
+        : T('<div class="cc-empty"><p>ยังไม่มี') + esc(what) + T("ในช่วงนี้</p>") +
+          T('<button class="cc-btn primary" data-new="1">เพิ่ม') + esc(what) + "</button></div>");
   }
 
   /* ============================================================
@@ -863,7 +880,7 @@
     var i = sel.indexOf(id);
     if (on == null) on = i === -1;
     if (on && i === -1) {
-      if (sel.length >= MAX_SEL) { toast("เลือกได้ครั้งละไม่เกิน " + MAX_SEL + " รายการ"); return false; }
+      if (sel.length >= MAX_SEL) { toast(T("เลือกได้ครั้งละไม่เกิน ") + MAX_SEL + T(" รายการ")); return false; }
       sel.push(id);
     } else if (!on && i !== -1) sel.splice(i, 1);
     return true;
@@ -874,15 +891,15 @@
     var sg = 0, ot = 0, po = 0;
     ids.forEach(function (id) { var st = STATUS[id]; if (!st) return; sg += (st.signs || []).length; ot += (st.others || []).length; po += (st.posts && st.posts.total) || 0; });
     var parts = [];
-    if (sg) parts.push("งานป้าย " + sg);
-    if (ot) parts.push("งานอื่น " + ot);
-    if (po) parts.push("โพสต์ " + po);
+    if (sg) parts.push(T("งานป้าย ") + sg);
+    if (ot) parts.push(T("งานอื่น ") + ot);
+    if (po) parts.push(T("โพสต์ ") + po);
     return parts.join(" · ");
   }
   function selNames() { return sel.map(function (id) { var it = byId(id); return it ? it.name : ""; }).filter(Boolean); }
 
-  var BULK_ACTS = [["shift", "เลื่อนวัน"], ["dates", "ตั้งวันใหม่"], ["owner", "ผู้รับผิดชอบ"], ["status", "สถานะ"],
-                   ["sub", "ประเภท"], ["branches", "สาขา"], ["mine", "ตั้งเป็นของฉัน"], ["delete", "ลบ"]];
+  var BULK_ACTS = [["shift", T("เลื่อนวัน")], ["dates", T("ตั้งวันใหม่")], ["owner", T("ผู้รับผิดชอบ")], ["status", T("สถานะ")],
+                   ["sub", T("ประเภท")], ["branches", T("สาขา")], ["mine", T("ตั้งเป็นของฉัน")], ["delete", T("ลบ")]];
   function bulkEl() {
     var el = $("ccBulk");
     if (!el) {
@@ -894,41 +911,41 @@
     return el;
   }
   function modeSeg(cur) {
-    return '<div class="cc-bseg" data-bmode-grp>' + [["add", "เพิ่มเข้าไป"], ["replace", "แทนที่ทั้งหมด"], ["remove", "เอาออก"]].map(function (m) {
+    return '<div class="cc-bseg" data-bmode-grp>' + [["add", T("เพิ่มเข้าไป")], ["replace", T("แทนที่ทั้งหมด")], ["remove", T("เอาออก")]].map(function (m) {
       return '<button type="button" data-bmode="' + m[0] + '" aria-pressed="' + (cur === m[0]) + '">' + m[1] + "</button>";
     }).join("") + "</div>";
   }
   var bulkMode = "add";
   function bulkPanel() {
-    var n = sel.length, go = '<button type="button" class="cc-btn primary" data-bgo="1">ใช้กับ ' + n + " รายการ</button>";
-    if (bulkAct === "shift") return '<label>เลื่อนทุกรายการ</label><div class="cc-brow">' +
+    var n = sel.length, go = T('<button type="button" class="cc-btn primary" data-bgo="1">ใช้กับ ') + n + T(" รายการ</button>");
+    if (bulkAct === "shift") return T('<label>เลื่อนทุกรายการ</label><div class="cc-brow">') +
       '<button type="button" class="cc-btn" data-bstep="-7">−7</button><button type="button" class="cc-btn" data-bstep="-1">−1</button>' +
-      '<input type="number" id="ccBDays" value="7" step="1" style="width:80px"> <span>วัน</span>' +
+      T('<input type="number" id="ccBDays" value="7" step="1" style="width:80px"> <span>วัน</span>') +
       '<button type="button" class="cc-btn" data-bstep="1">+1</button><button type="button" class="cc-btn" data-bstep="7">+7</button>' + go + "</div>" +
-      '<div class="cc-hint">บวก = เลื่อนไปข้างหน้า · ลบ = ถอยหลัง · รายการที่มีหลายช่วง/ทำซ้ำ เลื่อนทั้งชุดเท่ากัน</div>';
-    if (bulkAct === "dates") return '<label>ตั้งช่วงวันใหม่ให้ทุกรายการ</label><div class="cc-brow">' +
-      '<input type="date" id="ccBStart"> <span>ถึง</span> <input type="date" id="ccBEnd">' + go + "</div>" +
-      '<div class="cc-hint" id="ccBDateHint">วันสิ้นสุดว่างไว้ = วันเดียว · รายการที่ตั้งหลายช่วง/ทำซ้ำไว้ จะเหลือช่วงนี้ช่วงเดียว</div>';
-    if (bulkAct === "owner") return '<label>ผู้รับผิดชอบ</label>' + modeSeg(bulkMode) +
+      T('<div class="cc-hint">บวก = เลื่อนไปข้างหน้า · ลบ = ถอยหลัง · รายการที่มีหลายช่วง/ทำซ้ำ เลื่อนทั้งชุดเท่ากัน</div>');
+    if (bulkAct === "dates") return T('<label>ตั้งช่วงวันใหม่ให้ทุกรายการ</label><div class="cc-brow">') +
+      T('<input type="date" id="ccBStart"> <span>ถึง</span> <input type="date" id="ccBEnd">') + go + "</div>" +
+      T('<div class="cc-hint" id="ccBDateHint">วันสิ้นสุดว่างไว้ = วันเดียว · รายการที่ตั้งหลายช่วง/ทำซ้ำไว้ จะเหลือช่วงนี้ช่วงเดียว</div>');
+    if (bulkAct === "owner") return T('<label>ผู้รับผิดชอบ</label>') + modeSeg(bulkMode) +
       '<div class="cc-brow"><div class="cc-tagbox" id="ccBOwners" style="flex:1">' + bulkNames.map(function (nm, i) {
         return '<span class="cc-otag">' + esc(nm) + '<button type="button" data-bodel="' + i + '">&times;</button></span>';
-      }).join("") + '<input type="text" id="ccBOwnerIn" placeholder="พิมพ์ชื่อแล้วเลือก" autocomplete="off"></div>' + go + "</div>" +
-      '<div class="cc-hint">' + (bulkMode === "replace" ? "ทุกรายการจะเหลือแค่คนที่เลือก (ว่างไว้ = ล้างผู้รับผิดชอบ)" : bulkMode === "remove" ? "เอาคนที่เลือกออกจากทุกรายการ" : "เพิ่มคนที่เลือกเข้าไป คนเดิมยังอยู่") + "</div>";
-    if (bulkAct === "branches") return '<label>สาขา</label>' + modeSeg(bulkMode) +
+      }).join("") + T('<input type="text" id="ccBOwnerIn" placeholder="พิมพ์ชื่อแล้วเลือก" autocomplete="off"></div>') + go + "</div>" +
+      '<div class="cc-hint">' + (bulkMode === "replace" ? T("ทุกรายการจะเหลือแค่คนที่เลือก (ว่างไว้ = ล้างผู้รับผิดชอบ)") : bulkMode === "remove" ? T("เอาคนที่เลือกออกจากทุกรายการ") : T("เพิ่มคนที่เลือกเข้าไป คนเดิมยังอยู่")) + "</div>";
+    if (bulkAct === "branches") return T('<label>สาขา</label>') + modeSeg(bulkMode) +
       '<div class="cc-brow"><div class="cc-choices" style="flex:1">' + BRANCHES.map(function (b) {
-        return '<button type="button" class="cc-choice" data-bbr="' + esc(b) + '" aria-pressed="' + (bulkNames.indexOf(b) !== -1) + '">' + esc(b) + "</button>";
+        return '<button type="button" class="cc-choice" data-bbr="' + esc(b) + '" aria-pressed="' + (bulkNames.indexOf(b) !== -1) + '">' + escD(b) + "</button>";
       }).join("") + "</div>" + go + "</div>";
-    if (bulkAct === "status") return '<label>เปลี่ยนสถานะเป็น</label><div class="cc-brow">' + ["plan", "live", "done"].map(function (st) {
+    if (bulkAct === "status") return T('<label>เปลี่ยนสถานะเป็น</label><div class="cc-brow">') + ["plan", "live", "done"].map(function (st) {
       return '<button type="button" class="cc-btn" data-bgo="1" data-bval="' + st + '">' + STATUS_LABEL[st] + "</button>";
     }).join("") + "</div>";
-    if (bulkAct === "sub") return '<label>เปลี่ยนประเภทเป็น</label><div class="cc-brow cc-bsubs">' + SUBS.map(function (x) {
+    if (bulkAct === "sub") return T('<label>เปลี่ยนประเภทเป็น</label><div class="cc-brow cc-bsubs">') + SUBS.map(function (x) {
       return '<button type="button" class="cc-subb" data-bgo="1" data-bval="' + x.k + '"><i style="background:' + x.c + '"></i>' + x.th + "</button>";
     }).join("") + "</div>";
-    if (bulkAct === "mine") return '<label>ตั้ง ' + n + ' รายการนี้เป็นงานที่คุณสร้าง?</label><div class="cc-bnames">' + selNames().map(esc).join(" · ") + "</div>" +
-      '<div class="cc-brow"><button type="button" class="cc-btn primary" data-bgo="1">ยืนยัน ตั้งเป็นของฉัน</button></div>';
-    if (bulkAct === "delete") return '<label>ลบ ' + n + ' รายการนี้ออกจากปฏิทิน?</label><div class="cc-bnames">' + selNames().map(esc).join(" · ") + "</div>" +
-      '<div class="cc-brow"><button type="button" class="cc-btn danger" data-bgo="1">ยืนยันลบ ' + n + " รายการ</button>" +
-      '<span class="cc-hint" style="margin:0">' + (linkedOf(sel) ? "งาน/ป้าย/โพสต์ที่ผูกไว้ถูกลบตามด้วย (" + esc(linkedOf(sel)) + ")" : "ไม่มีงานหรือโพสต์ผูกไว้") + "</span></div>";
+    if (bulkAct === "mine") return T('<label>ตั้ง ') + n + T(' รายการนี้เป็นงานที่คุณสร้าง?</label><div class="cc-bnames">') + selNames().map(esc).join(" · ") + "</div>" +
+      T('<div class="cc-brow"><button type="button" class="cc-btn primary" data-bgo="1">ยืนยัน ตั้งเป็นของฉัน</button></div>');
+    if (bulkAct === "delete") return T('<label>ลบ ') + n + T(' รายการนี้ออกจากปฏิทิน?</label><div class="cc-bnames">') + selNames().map(esc).join(" · ") + "</div>" +
+      T('<div class="cc-brow"><button type="button" class="cc-btn danger" data-bgo="1">ยืนยันลบ ') + n + T(" รายการ</button>") +
+      '<span class="cc-hint" style="margin:0">' + (linkedOf(sel) ? T("งาน/ป้าย/โพสต์ที่ผูกไว้ถูกลบตามด้วย (") + esc(linkedOf(sel)) + ")" : T("ไม่มีงานหรือโพสต์ผูกไว้")) + "</span></div>";
     return "";
   }
   function renderBulkBar() {
@@ -936,11 +953,11 @@
     document.body.classList.toggle("cc-hasbulk", sel.length > 0);
     if (!sel.length) { el.classList.remove("show"); el.innerHTML = ""; return; }
     el.innerHTML = (bulkAct ? '<div class="cc-bpanel">' + bulkPanel() + "</div>" : "") +
-      '<div class="cc-bmain"><b>เลือกอยู่ ' + sel.length + "/" + MAX_SEL + "</b>" +
+      T('<div class="cc-bmain"><b>เลือกอยู่ ') + sel.length + "/" + MAX_SEL + "</b>" +
       BULK_ACTS.map(function (a) {
         return '<button type="button" class="cc-bbtn' + (bulkAct === a[0] ? " on" : "") + (a[0] === "delete" ? " danger" : "") + '" data-bact="' + a[0] + '">' + a[1] + "</button>";
       }).join("") +
-      '<button type="button" class="cc-bbtn ghost" data-bclear="1">ยกเลิกเลือก</button></div>';
+      T('<button type="button" class="cc-bbtn ghost" data-bclear="1">ยกเลิกเลือก</button></div>');
     el.classList.add("show");
     var oi = $("ccBOwnerIn");
     if (oi) {
@@ -958,7 +975,7 @@
     if (bs) {
       var hint = function () {
         var a = $("ccBStart").value, b = $("ccBEnd").value;
-        $("ccBDateHint").textContent = a ? dayTag(a) + (b ? " → " + dayTag(b) : " · วันเดียว") : "วันสิ้นสุดว่างไว้ = วันเดียว · รายการที่ตั้งหลายช่วง/ทำซ้ำไว้ จะเหลือช่วงนี้ช่วงเดียว";
+        $("ccBDateHint").textContent = a ? dayTag(a) + (b ? " → " + dayTag(b) : T(" · วันเดียว")) : T("วันสิ้นสุดว่างไว้ = วันเดียว · รายการที่ตั้งหลายช่วง/ทำซ้ำไว้ จะเหลือช่วงนี้ช่วงเดียว");
       };
       bs.addEventListener("input", hint); $("ccBEnd").addEventListener("input", hint);
     }
@@ -968,7 +985,7 @@
     var d = document.createElement("div");
     d.className = "cc-okdlg";
     d.innerHTML = '<div class="cc-okbox" role="dialog" aria-modal="true"><h3>' + esc(title) + "</h3><ul>" +
-      lines.map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + '</ul><button type="button" class="cc-btn primary">ตกลง</button></div>';
+      lines.map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + T('</ul><button type="button" class="cc-btn primary">ตกลง</button></div>');
     document.body.appendChild(d);
     function close() { d.remove(); document.removeEventListener("keydown", onKey, true); }
     function onKey(e) { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); close(); } }
@@ -980,29 +997,29 @@
     var body = { ids: sel.slice(), action: bulkAct }, what = "";
     if (bulkAct === "shift") {
       body.days = Math.round(Number($("ccBDays").value) || 0);
-      if (!body.days) { toast("ใส่จำนวนวันก่อน"); return; }
-      what = (body.days > 0 ? "เลื่อนไปข้างหน้า " : "ถอยหลัง ") + Math.abs(body.days) + " วัน";
+      if (!body.days) { toast(T("ใส่จำนวนวันก่อน")); return; }
+      what = (body.days > 0 ? T("เลื่อนไปข้างหน้า ") : T("ถอยหลัง ")) + Math.abs(body.days) + T(" วัน");
     } else if (bulkAct === "dates") {
       body.start = $("ccBStart").value; body.end = $("ccBEnd").value || body.start;
-      if (!body.start) { toast("เลือกวันเริ่มก่อน"); return; }
-      what = "ตั้งช่วงวันใหม่เป็น " + segText(body.start, body.end);
+      if (!body.start) { toast(T("เลือกวันเริ่มก่อน")); return; }
+      what = T("ตั้งช่วงวันใหม่เป็น ") + segText(body.start, body.end);
     } else if (bulkAct === "owner" || bulkAct === "branches") {
       body.mode = bulkMode; body.names = bulkNames.slice();
-      if (!body.names.length && bulkMode !== "replace") { toast(bulkAct === "owner" ? "เลือกชื่อก่อน" : "เลือกสาขาก่อน"); return; }
-      var lbl = bulkAct === "owner" ? "ผู้รับผิดชอบ" : "สาขา";
-      what = bulkMode === "replace" ? lbl + " → " + (body.names.join(", ") || "(ว่าง)") : (bulkMode === "remove" ? "เอา " + body.names.join(", ") + " ออกจาก" + lbl : "เพิ่ม" + lbl + " " + body.names.join(", "));
-    } else if (bulkAct === "status") { body.status = val; what = "สถานะ → " + STATUS_LABEL[val]; }
-    else if (bulkAct === "sub") { body.sub = val; what = "ประเภท → " + SUB[val].th; }
-    else if (bulkAct === "mine") { what = "ผู้สร้าง → คุณ"; }
-    else if (bulkAct === "delete") { what = "ลบออกจากปฏิทิน"; }
+      if (!body.names.length && bulkMode !== "replace") { toast(bulkAct === "owner" ? T("เลือกชื่อก่อน") : T("เลือกสาขาก่อน")); return; }
+      var lbl = bulkAct === "owner" ? T("ผู้รับผิดชอบ") : T("สาขา");
+      what = bulkMode === "replace" ? lbl + " → " + (body.names.map(dn).join(", ") || T("(ว่าง)")) : (bulkMode === "remove" ? T("เอา ") + body.names.map(dn).join(", ") + T(" ออกจาก") + lbl : T("เพิ่ม") + lbl + " " + body.names.map(dn).join(", "));
+    } else if (bulkAct === "status") { body.status = val; what = T("สถานะ → ") + STATUS_LABEL[val]; }
+    else if (bulkAct === "sub") { body.sub = val; what = T("ประเภท → ") + SUB[val].th; }
+    else if (bulkAct === "mine") { what = T("ผู้สร้าง → คุณ"); }
+    else if (bulkAct === "delete") { what = T("ลบออกจากปฏิทิน"); }
     var names = selNames();
     try {
       var r = await api("/campaigns/bulk", { method: "POST", body: JSON.stringify(body) });
       clearSel();
       await loadAll();
       render();
-      okDialog("แก้ " + r.changed + " รายการแล้ว", [what].concat(names.map(function (n) { return "• " + n; })));
-    } catch (e) { toast("แก้ไม่สำเร็จ: " + e.message); }
+      okDialog(T("แก้ ") + r.changed + T(" รายการแล้ว"), [what].concat(names.map(function (n) { return "• " + n; })));
+    } catch (e) { toast(T("แก้ไม่สำเร็จ: ") + e.message); }
   }
   document.addEventListener("click", function (e) {
     if (!e.target.closest || !e.target.closest("#ccBulk")) return;
@@ -1040,7 +1057,7 @@
       if (online) { await api("/campaigns/" + id, { method: "PUT", body: JSON.stringify(data) }); await loadAll(); }
       else { items = items.map(function (x) { return x.id === id ? Object.assign({}, x, data, { id: id }) : x; }); cacheLocal(); }
       render();
-    } catch (e) { toast("บันทึกไม่สำเร็จ: " + e.message); render(); }
+    } catch (e) { toast(T("บันทึกไม่สำเร็จ: ") + e.message); render(); }
   }
 
   /* พิมพ์ชื่อในแถวแล้ว Enter = ได้รายการใหม่ทันที ไม่ต้องเปิดฟอร์ม (แบบ Lark Base) */
@@ -1066,8 +1083,8 @@
         cacheLocal();
       }
       render();
-      toast(online ? "เพิ่ม “" + name + "” แล้ว — กดที่ช่องเพื่อใส่รายละเอียดต่อ" : "เพิ่มในเครื่องนี้ (ยังไม่ขึ้นเซิร์ฟเวอร์)");
-    } catch (e) { toast("เพิ่มไม่สำเร็จ: " + e.message); }
+      toast(online ? T("เพิ่ม “") + name + T("” แล้ว — กดที่ช่องเพื่อใส่รายละเอียดต่อ") : T("เพิ่มในเครื่องนี้ (ยังไม่ขึ้นเซิร์ฟเวอร์)"));
+    } catch (e) { toast(T("เพิ่มไม่สำเร็จ: ") + e.message); }
   }
 
   /* ---- แก้ในช่องตาราง ---- */
@@ -1089,7 +1106,7 @@
       done = true;
       var v = inp.value;
       if (!save) { td.innerHTML = old; return; }
-      if (field === "name" && !String(v).trim()) { td.innerHTML = old; toast("ชื่อว่างไม่ได้"); return; }
+      if (field === "name" && !String(v).trim()) { td.innerHTML = old; toast(T("ชื่อว่างไม่ได้")); return; }
       td.innerHTML = old;
       patchItem(it.id, field === "budget" ? { budget: Number(v) || 0 } : (field === "name" ? { name: String(v).trim() } : { owner: String(v).trim() }));
     }
@@ -1134,8 +1151,8 @@
     var host = btn.parentNode;
     if (host.querySelector(".cc-gin")) return;
     var old = host.innerHTML;
-    host.innerHTML = '<span class="cc-gaddrow"><input class="cc-gin" placeholder="พิมพ์ชื่อแล้วกด Enter" maxlength="200">' +
-      '<button type="button" class="cc-gaddmore">รายละเอียดเพิ่ม…</button></span>';
+    host.innerHTML = T('<span class="cc-gaddrow"><input class="cc-gin" placeholder="พิมพ์ชื่อแล้วกด Enter" maxlength="200">') +
+      T('<button type="button" class="cc-gaddmore">รายละเอียดเพิ่ม…</button></span>');
     var inp = host.querySelector("input");
     inp.focus();
     var done = false;
@@ -1169,32 +1186,33 @@
         ? mine.map(function (it) {
             return '<button class="cc-bitem" data-edit="' + it.id + '"' + chipStyle(it) + ">" +
                    "<b>" + esc(shortName(it.name)) + "</b>" +
-                   '<span class="cc-bmeta">' + fmtRange(it) + (it.budget ? " · ฿ " + baht(it.budget) : "") + "</span>" +
+                   '<span class="cc-bmeta">' + fmtRange(it) + (it.budget ? T(" · ฿ ") + baht(it.budget) : "") + "</span>" +
                    "</button>";
           }).join("")
-        : '<div class="cc-bempty">ยังไม่มีแผน</div>';
-      return '<div class="cc-bcol"><h4>' + esc(b) + "<span>" + (mine.length || "") + "</span></h4>" + body + "</div>";
+        : T('<div class="cc-bempty">ยังไม่มีแผน</div>');
+      return '<div class="cc-bcol"><h4>' + escD(b) + "<span>" + (mine.length || "") + "</span></h4>" + body + "</div>";
     }).join("");
     var noBranch = list.filter(function (it) { return !it.branches || !it.branches.length; });
     var extra = noBranch.length
-      ? '<div class="cc-bcol"><h4>ยังไม่ระบุสาขา<span>' + noBranch.length + "</span></h4>" +
+      ? T('<div class="cc-bcol"><h4>ยังไม่ระบุสาขา<span>') + noBranch.length + "</span></h4>" +
         noBranch.map(function (it) {
           return '<button class="cc-bitem" data-edit="' + it.id + '"' + chipStyle(it) + "><b>" + esc(shortName(it.name)) + "</b>" +
                  '<span class="cc-bmeta">' + fmtRange(it) + "</span></button>";
         }).join("") + "</div>"
       : "";
-    return '<div class="cc-board"><h3>เดือนนี้ แต่ละสาขาทำอะไร</h3><div class="cc-bgrid">' + cols + extra + "</div></div>";
+    return T('<div class="cc-board"><h3>เดือนนี้ แต่ละสาขาทำอะไร</h3><div class="cc-bgrid">') + cols + extra + "</div></div>";
   }
 
   function renderList() {
     var list = view.mode === "month" ? ofMonth(view.month) : ofYear();
-    var what = view.kind ? KIND_LABEL[view.kind] : "รายการ";
-    var title = (view.mode === "month" ? what + "เดือน" + MONTHS[view.month] : what + "ทั้งปี " + be(year)) +
+    var what = view.kind ? KIND_LABEL[view.kind] : T("รายการ");
+    var whatCap = view.kind ? what : T("รายการ~cap");
+    var title = (view.mode === "month" ? whatCap + T("เดือน~of") + MONTHS[view.month] : whatCap + T("ทั้งปี ~of") + be(year)) +
       (view.branch ? " · " + branchLabel() : "");
     if (!list.length) {
       $("ccList").innerHTML = "<h3>" + title + "</h3>" +
-        '<div class="cc-empty"><p>ยังไม่มี' + what + 'ในช่วงนี้</p>' +
-        '<button class="cc-btn primary" data-new="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>เพิ่ม' + what + "</button></div>";
+        T('<div class="cc-empty"><p>ยังไม่มี') + what + T('ในช่วงนี้</p>') +
+        T('<button class="cc-btn primary" data-new="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>เพิ่ม') + what + "</button></div>";
       return;
     }
     var rows = list.map(function (it) {
@@ -1210,17 +1228,17 @@
         '<td class="nm">' + esc(it.name) + linkLine(it) +
           (it.note ? '<div class="cc-note">' + esc(it.note) + "</div>" : "") + thumbs + "</td>" +
         '<td><span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span></td>" +
-        '<td><div class="cc-tags">' + (it.channels || []).map(function (c) { return '<span class="cc-tag">' + esc(c) + "</span>"; }).join("") + "</div></td>" +
-        '<td><div class="cc-tags">' + (it.branches || []).map(function (b) { return '<span class="cc-tag">' + esc(b) + "</span>"; }).join("") + "</div></td>" +
-        '<td class="dt">' + (it.budget ? "฿ " + baht(it.budget) : "—") + "</td>" +
+        '<td><div class="cc-tags">' + (it.channels || []).map(function (c) { return '<span class="cc-tag">' + escD(c) + "</span>"; }).join("") + "</div></td>" +
+        '<td><div class="cc-tags">' + (it.branches || []).map(function (b) { return '<span class="cc-tag">' + escD(b) + "</span>"; }).join("") + "</div></td>" +
+        '<td class="dt">' + (it.budget ? T("฿ ") + baht(it.budget) : "—") + "</td>" +
         "<td>" + (it.owner ? esc(it.owner) : "—") + "</td>" +
-        '<td style="text-align:right"><button class="cc-icon" data-edit="' + it.id + '" aria-label="แก้ไข">' +
+        '<td style="text-align:right"><button class="cc-icon" data-edit="' + it.id + T('" aria-label="แก้ไข">') +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button></td>' +
         "</tr>";
     }).join("");
     $("ccList").innerHTML = "<h3>" + title + "</h3>" +
       '<div class="cc-tablewrap"><table class="cc-table"><thead><tr>' +
-      "<th>ช่วงวัน</th><th>ประเภท</th><th>ชื่อ</th><th>สถานะ</th><th>ช่องทาง</th><th>สาขา</th><th>งบ</th><th>ผู้รับผิดชอบ</th><th></th>" +
+      T("<th>ช่วงวัน</th><th>ประเภท</th><th>ชื่อ</th><th>สถานะ</th><th>ช่องทาง</th><th>สาขา</th><th>งบ</th><th>ผู้รับผิดชอบ</th><th></th>") +
       "</tr></thead><tbody>" + rows + "</tbody></table></div>";
   }
 
@@ -1231,8 +1249,8 @@
     if (!el) return;
     var counts = { "": items.length };
     KINDS.forEach(function (k) { counts[k] = items.filter(function (it) { return kindOf(it) === k; }).length; });
-    el.innerHTML = '<span class="cc-kindlbl">ดูเฉพาะ</span>' +
-      [["", "ทั้งหมด"]].concat(KINDS.map(function (k) { return [k, KIND_LABEL[k]]; })).map(function (p) {
+    el.innerHTML = T('<span class="cc-kindlbl">ดูเฉพาะ</span>') +
+      [["", T("ทั้งหมด")]].concat(KINDS.map(function (k) { return [k, KIND_LABEL[k]]; })).map(function (p) {
         var on = view.kind === p[0];
         var c = p[0] ? KIND_COLOR[p[0]] : "";
         return '<button type="button" class="cc-kind' + (on ? " on" : "") + '" data-kind="' + p[0] + '"' +
@@ -1246,12 +1264,12 @@
     var el = $("ccBranchBar");
     if (!el) return;
     var base = view.kind ? items.filter(function (it) { return kindOf(it) === view.kind; }) : items;
-    var opts = [["", "ทุกสาขา", base.length]].concat(allBranches().map(function (b) {
-      return [b, b, base.filter(function (it) { return inBranch(it, b); }).length];
+    var opts = [["", T("ทุกสาขา"), base.length]].concat(allBranches().map(function (b) {
+      return [b, dn(b), base.filter(function (it) { return inBranch(it, b); }).length];
     }));
     var none = base.filter(function (it) { return inBranch(it, NO_BRANCH); }).length;
-    if (none || view.branch === NO_BRANCH) opts.push([NO_BRANCH, "ยังไม่ระบุสาขา", none]);
-    el.innerHTML = '<span class="cc-kindlbl">สาขา</span>' + opts.map(function (p) {
+    if (none || view.branch === NO_BRANCH) opts.push([NO_BRANCH, T("ยังไม่ระบุสาขา"), none]);
+    el.innerHTML = T('<span class="cc-kindlbl">สาขา</span>') + opts.map(function (p) {
       return '<button type="button" class="cc-kind' + (view.branch === p[0] ? " on" : "") + '" data-branch="' + esc(p[0]) + '">' +
         esc(p[1]) + '<span class="cc-kn">' + p[2] + "</span></button>";
     }).join("");
@@ -1263,16 +1281,16 @@
     if (!el) return;
     var base = items.filter(function (it) { return (!view.kind || kindOf(it) === view.kind) && inBranch(it, view.branch); });
     var cr = colorMode === "creator";
-    el.innerHTML = '<span class="cc-kindlbl">สร้างโดย</span>' + BY_OPTS.map(function (p) {
+    el.innerHTML = T('<span class="cc-kindlbl">สร้างโดย</span>') + BY_OPTS.map(function (p) {
       var n = p[0] ? base.filter(function (it) { return byOf(it) === p[0]; }).length : base.length;
       var c = cr && p[0] ? BY_COLOR[p[0]] : "";
       return '<button type="button" class="cc-kind' + (byFilter === p[0] ? " on" : "") + '" data-by="' + p[0] + '"' +
         (c ? ' style="--kc:' + c + '"' : "") + ">" + (c ? '<i class="cc-kdot" style="background:' + c + '"></i>' : "") +
         p[1] + '<span class="cc-kn">' + n + "</span></button>";
     }).join("") +
-      '<span class="cc-cmode"><span class="cc-kindlbl">สีแถบ</span>' +
-      '<button type="button" class="cc-kind' + (cr ? "" : " on") + '" data-cmode="kind">ตามประเภท</button>' +
-      '<button type="button" class="cc-kind' + (cr ? " on" : "") + '" data-cmode="creator">ตามผู้สร้าง</button></span>';
+      T('<span class="cc-cmode"><span class="cc-kindlbl">สีแถบ</span>') +
+      '<button type="button" class="cc-kind' + (cr ? "" : " on") + T('" data-cmode="kind">ตามประเภท</button>') +
+      '<button type="button" class="cc-kind' + (cr ? " on" : "") + T('" data-cmode="creator">ตามผู้สร้าง</button></span>');
   }
 
   /* ---------- ใต้ช่องวันที่ทุกช่องบอก W กับชื่อวัน — "W2 · วันพุธ" (นนท์: เลือกวันแล้วต้องเห็น W เสมอ) ---------- */
@@ -1283,9 +1301,9 @@
     h.classList.remove("bad");
     if (inp.classList.contains("cc-re")) {
       var row = inp.closest(".cc-range"), s0 = row.querySelector(".cc-rs").value;
-      if (!v) { h.textContent = s0 ? "ว่างไว้ = วันเดียว" : ""; return; }
+      if (!v) { h.textContent = s0 ? T("ว่างไว้ = วันเดียว") : ""; return; }
       var n = s0 ? Math.round((parseISO(v) - parseISO(s0)) / 864e5) + 1 : 0;
-      h.textContent = dayTag(v) + (n > 1 ? " · รวม " + n + " วัน" : "") + (s0 && n < 1 ? " · ก่อนวันเริ่ม" : "");
+      h.textContent = dayTag(v) + (n > 1 ? T(" · รวม ") + n + T(" วัน") : "") + (s0 && n < 1 ? T(" · ก่อนวันเริ่ม") : "");
       h.classList.toggle("bad", !!s0 && n < 1);
       return;
     }
@@ -1311,9 +1329,9 @@
   /* ---------- ช่วงวันหลายช่วง ---------- */
   function rangeRow(s0, e0) {
     return '<div class="cc-range">' +
-      '<div class="cc-field"><label>วันเริ่ม</label><input type="date" class="cc-rs" value="' + esc(s0 || "") + '"><div class="cc-dayhint"></div></div>' +
-      '<div class="cc-field cc-re-f"><label>วันสิ้นสุด</label><input type="date" class="cc-re" value="' + esc(e0 && e0 !== s0 ? e0 : "") + '"><div class="cc-dayhint"></div></div>' +
-      '<button type="button" class="cc-icon cc-rdel" aria-label="ลบช่วงนี้" title="ลบช่วงนี้">' +
+      T('<div class="cc-field"><label>วันเริ่ม</label><input type="date" class="cc-rs" value="') + esc(s0 || "") + '"><div class="cc-dayhint"></div></div>' +
+      T('<div class="cc-field cc-re-f"><label>วันสิ้นสุด</label><input type="date" class="cc-re" value="') + esc(e0 && e0 !== s0 ? e0 : "") + '"><div class="cc-dayhint"></div></div>' +
+      T('<button type="button" class="cc-icon cc-rdel" aria-label="ลบช่วงนี้" title="ลบช่วงนี้">') +
       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>';
   }
   function setRanges(list) {
@@ -1351,7 +1369,7 @@
       if (mv0) $("cc-untilm").value = mv0.slice(0, 4) + "-12";
     }
     var lbl = document.querySelector("#ccRanges .cc-range .cc-field label");
-    if (lbl) lbl.textContent = t === "weekly" ? "เริ่มตั้งแต่วันที่" : "วันเริ่ม";
+    if (lbl) lbl.textContent = t === "weekly" ? T("เริ่มตั้งแต่วันที่") : T("วันเริ่ม");
     if (t !== "none" && !$("cc-until").value) {
       /* ตั้งต้นให้ทำซ้ำถึงสิ้นปีของวันเริ่ม */
       var r0 = getRanges()[0];
@@ -1366,18 +1384,18 @@
       var mv1 = $("cc-month").value, um = $("cc-untilm").value;
       if (getSeg("#cc-rep", "none") !== "monthly" || !mv1 || !um) { el.textContent = ""; return; }
       var n1 = (+um.slice(0, 4) - +mv1.slice(0, 4)) * 12 + (+um.slice(5, 7) - +mv1.slice(5, 7)) + 1;
-      el.textContent = n1 < 1 ? "เดือนสุดท้ายต้องไม่มาก่อนเดือนเริ่ม"
-        : "ทำซ้ำ: ทั้งเดือน ทุกเดือน · " + MONTHS_SHORT[+mv1.slice(5, 7) - 1] + " – " + MONTHS_SHORT[+um.slice(5, 7) - 1] + " · รวม " + n1 + " เดือน";
+      el.textContent = n1 < 1 ? T("เดือนสุดท้ายต้องไม่มาก่อนเดือนเริ่ม")
+        : T("ทำซ้ำ: ทั้งเดือน ทุกเดือน · ") + MONTHS_SHORT[+mv1.slice(5, 7) - 1] + " – " + MONTHS_SHORT[+um.slice(5, 7) - 1] + T(" · รวม ") + n1 + T(" เดือน");
       return;
     }
     var t = getSeg("#cc-rep", "none"), r = getRanges();
-    if (t === "none") { el.textContent = r.length > 1 ? "ปฏิทินจะแสดงเฉพาะวันที่เลือก " + r.length + " ช่วง ไม่ลากยาวทั้งเดือน" : ""; return; }
+    if (t === "none") { el.textContent = r.length > 1 ? T("ปฏิทินจะแสดงเฉพาะวันที่เลือก ") + r.length + T(" ช่วง ไม่ลากยาวทั้งเดือน") : ""; return; }
     var fake = { id: "_", start: r[0] ? r[0].s : "", scope: "range",
                  schedule: { ranges: r, rep: { type: t, days: getDows(), until: $("cc-until").value } } };
     if (!r.length || !$("cc-until").value) { el.textContent = ""; return; }
-    if (t === "weekly" && !getDows().length) { el.textContent = "เลือกวันในสัปดาห์ก่อน"; return; }
+    if (t === "weekly" && !getDows().length) { el.textContent = T("เลือกวันในสัปดาห์ก่อน"); return; }
     var n = occ(fake).length;
-    el.textContent = "ทำซ้ำ: " + schedText(fake) + " · รวม " + n + " รอบ";
+    el.textContent = T("ทำซ้ำ: ") + schedText(fake) + T(" · รวม ") + n + T(" รอบ");
   }
 
   /* ---------- ผู้รับผิดชอบ: พิมพ์แล้วขึ้นชื่อทีมให้เลือก ----------
@@ -1467,9 +1485,9 @@
   function splitOwners(s0) { return String(s0 || "").split(/\s*,\s*/).map(function (x) { return x.trim(); }).filter(Boolean); }
   function drawOwners() {
     $("cc-owner-tags").innerHTML = owners.map(function (n, i) {
-      return '<span class="cc-otag">' + esc(n) + '<button type="button" data-odel="' + i + '" aria-label="เอา ' + esc(n) + ' ออก">&times;</button></span>';
+      return '<span class="cc-otag">' + esc(n) + '<button type="button" data-odel="' + i + T('" aria-label="เอา ') + esc(n) + T(' ออก">&times;</button></span>');
     }).join("");
-    $("cc-owner-in").placeholder = owners.length ? "เพิ่มอีกคน…" : "พิมพ์ชื่อแล้วเลือก";
+    $("cc-owner-in").placeholder = owners.length ? T("เพิ่มอีกคน…") : T("พิมพ์ชื่อแล้วเลือก");
   }
   function renderOwners(current) { owners = splitOwners(current); $("cc-owner-in").value = ""; drawOwners(); }
   /* เลือกได้เฉพาะชื่อที่มีบัญชีในระบบ — พิมพ์แล้วขึ้นรายชื่อให้กด (ชื่อที่เลือกไปแล้วไม่ขึ้นซ้ำ) */
@@ -1506,8 +1524,8 @@
       '<span class="cc-soon-text"><span class="cc-soon-top">' + kindPill(it) + '<span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span></span>" +
       "<b>" + esc(it.name) + "</b>" + linkLine(it) +
       '<span class="cc-soon-meta">' + fmtRange(it) +
-      (others.length ? " · " + (inBr ? "+ " : "") + others.map(esc).join(", ") : "") +
-      (it.channels && it.channels.length ? " · " + it.channels.map(esc).join(", ") : "") + "</span></span></button>";
+      (others.length ? " · " + (inBr ? "+ " : "") + others.map(escD).join(", ") : "") +
+      (it.channels && it.channels.length ? " · " + it.channels.map(escD).join(", ") : "") + "</span></span></button>";
   }
   /* แยกตามสาขา — หน้าร้านแต่ละสาขาอยากรู้แค่ "สาขาฉันวันนี้มีอะไร" · งานหลายสาขาโผล่ทุกสาขาที่เกี่ยว
      ตัวเลขบนหัวกล่องยังนับรายการไม่ซ้ำ ส่วนตัวเลขหัวสาขานับเฉพาะสาขานั้น */
@@ -1519,9 +1537,9 @@
     var groups = order.map(function (b) {
       return [b, arr.filter(function (it) { return (it.branches || []).indexOf(b) !== -1; })];
     });
-    groups.push(["ยังไม่ระบุสาขา", arr.filter(function (it) { return !it.branches || !it.branches.length; })]);
+    groups.push([T("ยังไม่ระบุสาขา"), arr.filter(function (it) { return !it.branches || !it.branches.length; })]);
     return groups.filter(function (g) { return g[1].length; }).map(function (g) {
-      return '<div class="cc-soon-br"><div class="cc-soon-brh">' + esc(g[0]) + "<span>" + g[1].length + "</span></div>" +
+      return '<div class="cc-soon-br"><div class="cc-soon-brh">' + escD(g[0]) + "<span>" + g[1].length + "</span></div>" +
         '<div class="cc-soon-list">' + g[1].map(function (it) { return soonRow(it, g[0]); }).join("") + "</div></div>";
     }).join("");
   }
@@ -1531,7 +1549,7 @@
     var t = todayISO(), wk = weekRange(), list = pool();
     var today = list.filter(function (it) { return covers(it, t); });
     var week = list.filter(function (it) { return overlaps(it, wk[0], wk[1]) && !covers(it, t); });
-    var what = view.kind ? KIND_LABEL[view.kind] : "รายการ";
+    var what = view.kind ? KIND_LABEL[view.kind] : T("รายการ");
     var block = function (title, sub, arr, emptyMsg) {
       return '<div class="cc-soon-block"><div class="cc-soon-head"><h3>' + title + "</h3><span>" + sub + "</span>" +
         '<b class="cc-soon-n">' + arr.length + "</b></div>" +
@@ -1539,8 +1557,8 @@
     };
     var td = parseISO(t), wa = parseISO(wk[0]), wb = parseISO(wk[1]);
     el.innerHTML = '<div class="cc-soon-grid">' +
-      block("วันนี้", td.getDate() + " " + MONTHS[td.getMonth()], today, "ไม่มี" + what + "ที่วิ่งอยู่วันนี้") +
-      block("สัปดาห์นี้ (" + wTag(wk[0]) + ")", wa.getDate() + " – " + wb.getDate() + " " + MONTHS[wb.getMonth()], week, "ไม่มี" + what + "อื่นในสัปดาห์นี้") +
+      block(T("วันนี้"), td.getDate() + " " + MONTHS[td.getMonth()], today, T("ไม่มี") + what + T("ที่วิ่งอยู่วันนี้")) +
+      block(T("สัปดาห์นี้ (") + wTag(wk[0]) + ")", wa.getDate() + " – " + wb.getDate() + " " + MONTHS[wb.getMonth()], week, T("ไม่มี") + what + T("อื่นในสัปดาห์นี้")) +
       "</div>";
   }
 
@@ -1566,7 +1584,7 @@
     if (dayISO) {
       var dt = parseISO(dayISO);
       head = '<div class="cc-hover-day">' + dt.getDate() + " " + MONTHS[dt.getMonth()] + " " + be(dt.getFullYear()) +
-             (list.length > 1 ? '<span>' + list.length + " รายการ</span>" : "") + "</div>";
+             (list.length > 1 ? '<span>' + list.length + T(" รายการ</span>") : "") + "</div>";
     }
 
     var body;
@@ -1576,7 +1594,7 @@
       /* แบนเนอร์เต็มภาพ ไม่ตัดขอบ (นนท์ 29 ก.ย. 69: เดิมเรียง 3 รูปในแถบ 104px รูปแนวตั้งโดนตัดจนอ่านไม่ออก)
          กรอบสูงตายตัว วางตำแหน่งการ์ดได้ถูกตั้งแต่ก่อนรูปโหลด · กดรูปเปิดเต็มจอ · รูปที่เหลือเป็นรูปเล็กข้างล่าง */
       var pics = atts.length
-        ? '<button type="button" class="cc-hover-cover" data-zoom="' + atts[0].id + '" title="กดดูรูปเต็ม">' +
+        ? '<button type="button" class="cc-hover-cover" data-zoom="' + atts[0].id + T('" title="กดดูรูปเต็ม">') +
             '<img src="' + API + "/attachments/" + atts[0].id + '" alt="" decoding="async"></button>' +
           (atts.length > 1 ? '<div class="cc-hover-more">' + atts.slice(1, 5).map(function (a) {
             return '<button type="button" data-zoom="' + a.id + '"><img src="' + API + "/attachments/" + a.id + '?s=thumb" alt="" decoding="async"></button>';
@@ -1585,20 +1603,20 @@
       body = '<div class="cc-hover-bar" style="background:' + colorOf(it) + '"></div>' + pics +
         '<div class="cc-hover-body">' + head +
           '<div class="cc-hover-top"><span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span>" +
-          (it.budget ? '<span class="cc-hover-budget">฿ ' + baht(it.budget) + "</span>" : "") + "</div>" +
+          (it.budget ? T('<span class="cc-hover-budget">฿ ') + baht(it.budget) + "</span>" : "") + "</div>" +
           "<b>" + esc(it.name) + "</b>" +
           '<div class="cc-hover-date">' + fullRange(it) + "</div>" +
-          (it.branches && it.branches.length ? '<div class="cc-hover-meta">' + it.branches.map(esc).join(" · ") + "</div>" : "") +
-          (it.owner ? '<div class="cc-hover-meta">ผู้รับผิดชอบ: ' + esc(it.owner) + "</div>" : "") +
-          (it.acc && it.acc.need ? '<div class="cc-hover-meta">ฝ่ายบัญชี: ตั้งค่า' + (it.acc.type === "coupon" ? "คูปอง" : "โปรโมชั่น") + "ในระบบ" +
-            (it.acc.taskId ? ' · <a href="' + TASKS_BASE + '#/task/' + esc(it.acc.taskId) + '">เปิดงาน</a>' : "") + "</div>" : "") +
+          (it.branches && it.branches.length ? '<div class="cc-hover-meta">' + it.branches.map(escD).join(" · ") + "</div>" : "") +
+          (it.owner ? T('<div class="cc-hover-meta">ผู้รับผิดชอบ: ') + esc(it.owner) + "</div>" : "") +
+          (it.acc && it.acc.need ? T('<div class="cc-hover-meta">ฝ่ายบัญชี: ตั้งค่า') + (it.acc.type === "coupon" ? T("คูปอง") : T("โปรโมชั่น")) + T("ในระบบ") +
+            (it.acc.taskId ? ' · <a href="' + TASKS_BASE + '#/task/' + esc(it.acc.taskId) + T('">เปิดงาน</a>') : "") + "</div>" : "") +
           /* สถานะงานขึ้นก่อน รายละเอียดย่อไว้ 2 บรรทัด (นนท์: รายละเอียดไม่จำเป็น อยากเห็นสถานะ) */
           statusBlock(it) +
           (it.note ? '<div class="cc-hover-note clamp">' + esc(it.note.replace(/^\[[^\]]*\]\s*/, "")) + "</div>" : "") +
           (linkLine(it) ? '<div class="cc-hover-meta">' + linkLine(it) + "</div>" : "") +
-          '<div class="cc-hover-acts"><button type="button" class="cc-hover-btn" data-detail="' + it.id + '">ดูรายละเอียด</button>' +
-          '<button type="button" class="cc-hover-btn ghost" data-edit="' + it.id + '">แก้ไขรายละเอียด</button>' +
-          '<button type="button" class="cc-hover-btn ghost" data-dup="' + it.id + '" title="ก๊อปอันนี้เป็นรายการใหม่">ทำสำเนา</button></div>' +
+          '<div class="cc-hover-acts"><button type="button" class="cc-hover-btn" data-detail="' + it.id + T('">ดูรายละเอียด</button>') +
+          '<button type="button" class="cc-hover-btn ghost" data-edit="' + it.id + T('">แก้ไขรายละเอียด</button>') +
+          '<button type="button" class="cc-hover-btn ghost" data-dup="' + it.id + T('" title="ก๊อปอันนี้เป็นรายการใหม่">ทำสำเนา</button></div>') +
         "</div>";
     } else {
       // หลายแคมเปญในวันเดียว — โชว์เป็นรายการ กดเลือกได้
@@ -1610,7 +1628,7 @@
                  (a0 ? '<img src="' + API + "/attachments/" + a0.id + '?s=thumb" alt="" decoding="async">' : "") +
                  '<span class="cc-hover-itemtext"><b>' + esc(shortName(it.name)) + "</b>" +
                  '<span class="cc-hover-meta">' + fmtRange(it) +
-                 (it.branches && it.branches.length ? " · " + it.branches.map(esc).join(" · ") : "") + "</span>" +
+                 (it.branches && it.branches.length ? " · " + it.branches.map(escD).join(" · ") : "") + "</span>" +
                  (statusBrief(it) ? '<span class="cc-hover-meta">' + statusBrief(it) + "</span>" : "") + "</span>" +
                  '<span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span>" +
                  "</button>";
@@ -1732,7 +1750,7 @@
     if (st) return esc(st);
     var a = parseISO(it.start), b = parseISO(it.end || it.start);
     if (isMonthPlan(it) && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) {
-      return "ทั้งเดือน" + MONTHS[a.getMonth()] + " " + be(a.getFullYear());
+      return T("ทั้งเดือน") + MONTHS[a.getMonth()] + " " + be(a.getFullYear());
     }
     var same = a.getFullYear() === b.getFullYear();
     var one = a.getTime() === b.getTime();
@@ -1764,13 +1782,13 @@
   function detailHtml(it) {
     var x = subOf(it), c = x.c, atts = it.attachments || [];
     var seq = detailSeq(), pos = seq.map(function (y) { return y.id; }).indexOf(it.id);
-    var chips = function (arr) { return arr && arr.length ? arr.map(function (v) { return '<span class="cc-tag">' + esc(v) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>'; };
+    var chips = function (arr) { return arr && arr.length ? arr.map(function (v) { return '<span class="cc-tag">' + escD(v) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>'; };
     var acc = it.acc && it.acc.need
-      ? "ตั้งค่า" + (it.acc.type === "coupon" ? "คูปอง" : "โปรโมชั่น") + "ในระบบ" + (it.acc.detail ? " — " + esc(it.acc.detail) : "")
-      : '<span class="cc-gmute">ไม่ต้อง</span>';
+      ? T("ตั้งค่า") + (it.acc.type === "coupon" ? T("คูปอง") : T("โปรโมชั่น")) + T("ในระบบ") + (it.acc.detail ? " — " + esc(it.acc.detail) : "")
+      : T('<span class="cc-gmute">ไม่ต้อง</span>');
     return '<div class="cc-dt-bar" style="background:' + c + '"></div>' +
       '<div class="cc-dt-hd"><div class="cc-dt-tags">' + kindPill(it) + '<span class="cc-pill ' + it.status + '">' + STATUS_LABEL[it.status] + "</span></div>" +
-        '<button type="button" class="cc-icon cc-dt-x" data-dtclose="1" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
+        T('<button type="button" class="cc-icon cc-dt-x" data-dtclose="1" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>') +
       '<div class="cc-dt-body">' +
         "<h2>" + esc(it.name) + "</h2>" +
         /* ไม่ใส่ป้าย W — หน้าต่างนี้ไว้อธิบายให้คนนอกทีมฟัง วันต้นเดือนที่ขึ้น "W4 เดือนก่อน" ทำให้งง (คุณออนเคยทัก) */
@@ -1778,24 +1796,24 @@
         (atts.length ? '<div class="cc-dt-pics n' + Math.min(atts.length, 3) + '">' + atts.map(function (a) {
           return '<button type="button" class="cc-dt-pic" data-zoom="' + a.id + '"><img src="' + API + "/attachments/" + a.id + '" alt="' + esc(a.fileName) + '" loading="lazy" decoding="async"></button>';
         }).join("") + "</div>" : "") +
-        (it.custMsg ? '<div class="cc-dt-cust"><small>ข้อความถึงลูกค้า (โชว์ในหน้าโปรโมชั่น LINE)</small>' + esc(it.custMsg) + "</div>" : "") +
+        (it.custMsg ? T('<div class="cc-dt-cust"><small>ข้อความถึงลูกค้า (โชว์ในหน้าโปรโมชั่น LINE)</small>') + esc(it.custMsg) + "</div>" : "") +
         (it.note ? '<div class="cc-dt-note">' + esc(it.note) + "</div>" : "") +
         '<div class="cc-dt-facts">' +
-          fact("สาขา", chips(it.branches)) + fact("ช่องทาง", chips(it.channels)) +
-          fact("ผู้รับผิดชอบ", it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') +
-          fact("สร้างโดย", it.createdBy ? esc(it.createdByName || it.createdBy) : '<span class="cc-gmute">ไม่ระบุ (งานเก่า)</span>') +
-          fact("งบ", it.budget ? "฿ " + baht(it.budget) : '<span class="cc-gmute">—</span>') +
-          fact("ฝ่ายบัญชี", acc) +
+          fact(T("สาขา"), chips(it.branches)) + fact(T("ช่องทาง"), chips(it.channels)) +
+          fact(T("ผู้รับผิดชอบ"), it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') +
+          fact(T("สร้างโดย"), it.createdBy ? esc(it.createdByName || it.createdBy) : T('<span class="cc-gmute">ไม่ระบุ (งานเก่า)</span>')) +
+          fact(T("งบ"), it.budget ? T("฿ ") + baht(it.budget) : '<span class="cc-gmute">—</span>') +
+          fact(T("ฝ่ายบัญชี"), acc) +
         "</div>" +
-        '<div class="cc-dt-st"><h3>สื่อและงานที่ผูกไว้</h3>' + statusBlock(it) + "</div>" +
+        T('<div class="cc-dt-st"><h3>สื่อและงานที่ผูกไว้</h3>') + statusBlock(it) + "</div>" +
       "</div>" +
       '<div class="cc-dt-ft">' +
-        '<div class="cc-dt-nav"><button type="button" class="cc-btn" data-dtstep="-1"' + (pos <= 0 ? " disabled" : "") + '>‹ ก่อนหน้า</button>' +
+        '<div class="cc-dt-nav"><button type="button" class="cc-btn" data-dtstep="-1"' + (pos <= 0 ? " disabled" : "") + T('>‹ ก่อนหน้า</button>') +
         '<span>' + (pos + 1) + " / " + seq.length + '</span>' +
-        '<button type="button" class="cc-btn" data-dtstep="1"' + (pos < 0 || pos >= seq.length - 1 ? " disabled" : "") + ">ถัดไป ›</button></div>" +
-        '<div class="cc-dt-acts"><a class="cc-dt-link" href="' + TASKS_BASE + "#/campaign/" + encodeURIComponent(it.id) + '">เปิดในหน้างานทีม</a>' +
-        '<button type="button" class="cc-btn" data-dtedit="' + it.id + '">แก้ไข</button>' +
-        '<button type="button" class="cc-btn primary" data-dtclose="1">ปิด</button></div>' +
+        '<button type="button" class="cc-btn" data-dtstep="1"' + (pos < 0 || pos >= seq.length - 1 ? " disabled" : "") + T(">ถัดไป ›</button></div>") +
+        '<div class="cc-dt-acts"><a class="cc-dt-link" href="' + TASKS_BASE + "#/campaign/" + encodeURIComponent(it.id) + T('">เปิดในหน้างานทีม</a>') +
+        '<button type="button" class="cc-btn" data-dtedit="' + it.id + T('">แก้ไข</button>') +
+        T('<button type="button" class="cc-btn primary" data-dtclose="1">ปิด</button></div>') +
       "</div>";
   }
   function openDetail(id) {
@@ -1808,7 +1826,7 @@
       ov = document.createElement("div");
       ov.id = "ccDetail";
       ov.className = "cc-dt";
-      ov.innerHTML = '<div class="cc-dt-box" role="dialog" aria-modal="true" aria-label="รายละเอียดรายการ"></div>';
+      ov.innerHTML = T('<div class="cc-dt-box" role="dialog" aria-modal="true" aria-label="รายละเอียดรายการ"></div>');
       document.body.appendChild(ov);
       ov.addEventListener("click", function (e) {
         if (e.target === ov || e.target.closest("[data-dtclose]")) { closeDetail(); return; }
@@ -1882,19 +1900,19 @@
     var on = $("cc-acc").checked;
     $("ccAccFields").style.display = on ? "" : "none";
     $("ccAccHint").innerHTML = accTaskId
-      ? 'สร้างงานให้ฝ่ายบัญชีแล้ว — <a href="' + TASKS_BASE + '#/task/' + esc(accTaskId) + '">เปิดงาน</a> · แก้รายละเอียดแล้วบันทึก งานจะอัปเดตตาม'
-      : "กดบันทึกแล้ว ระบบสร้างงานให้ฝ่ายบัญชีใน “งานทีม” ให้เอง (กำหนดส่งวันก่อนเริ่มรายการ)";
+      ? T('สร้างงานให้ฝ่ายบัญชีแล้ว — <a href="') + TASKS_BASE + '#/task/' + esc(accTaskId) + T('">เปิดงาน</a> · แก้รายละเอียดแล้วบันทึก งานจะอัปเดตตาม')
+      : T("กดบันทึกแล้ว ระบบสร้างงานให้ฝ่ายบัญชีใน “งานทีม” ให้เอง (กำหนดส่งวันก่อนเริ่มรายการ)");
   }
 
   function buildChoices() {
     $("cc-channels").innerHTML = CHANNELS.map(function (c) {
-      return '<button type="button" class="cc-choice" data-choice="channel" data-v="' + esc(c) + '" aria-pressed="false">' + esc(c) + "</button>";
+      return '<button type="button" class="cc-choice" data-choice="channel" data-v="' + esc(c) + '" aria-pressed="false">' + escD(c) + "</button>";
     }).join("");
     buildBranchChoices([]);
   }
   function buildBranchChoices(extra) {
     $("cc-branches").innerHTML = BRANCHES.concat((extra || []).filter(function (b) { return BRANCHES.indexOf(b) === -1; })).map(function (b) {
-      return '<button type="button" class="cc-choice" data-choice="branch" data-v="' + esc(b) + '" aria-pressed="false">' + esc(b) + "</button>";
+      return '<button type="button" class="cc-choice" data-choice="branch" data-v="' + esc(b) + '" aria-pressed="false">' + escD(b) + "</button>";
     }).join("");
   }
   function setSeg(sel, v) {
@@ -1940,7 +1958,7 @@
     if (!item && preset.copyOf) { item = preset.copyOf; editingId = null; }
     var s0 = item ? subOf(item).k : (preset.sub || SUB_OF_KIND[preset.kind || view.kind || "campaign"]);
     setSub(s0);
-    $("ccDrawerTitle").textContent = preset.copyOf ? "ทำสำเนา" + SUB[s0].th : (item ? "แก้ไข" + SUB[s0].th : "เพิ่มรายการใหม่");
+    $("ccDrawerTitle").textContent = preset.copyOf ? T("ทำสำเนา~p") + SUB[s0].th : (item ? T("แก้ไข~p") + SUB[s0].th : T("เพิ่มรายการใหม่"));
     $("cc-name").value = preset.copyOf ? dupName(item.name) : (item ? item.name : "");
 
     var scope = item ? (item.scope || "range") : (presetScope || "range");
@@ -1985,7 +2003,7 @@
     $("ccDup").style.display = (item && !preset.copyOf) ? "" : "none";
     dupFrom = preset.copyOf || null;
     $("ccDupNote").innerHTML = preset.copyOf
-      ? 'ก๊อปมาจาก <b>' + esc(preset.copyOf.name) + "</b> — แก้ชื่อกับวันให้เรียบร้อยแล้วกดบันทึก จะได้รายการใหม่ (ของเดิมไม่ถูกแตะ)"
+      ? T('ก๊อปมาจาก <b>') + esc(preset.copyOf.name) + T("</b> — แก้ชื่อกับวันให้เรียบร้อยแล้วกดบันทึก จะได้รายการใหม่ (ของเดิมไม่ถูกแตะ)")
       : "";
     $("ccDupNote").style.display = preset.copyOf ? "" : "none";
     $("ccDrawer").classList.add("open");
@@ -2017,13 +2035,13 @@
   }
   function toDataUrl(url) {
     return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error("โหลดรูปไม่ได้");
+      if (!r.ok) throw new Error(T("โหลดรูปไม่ได้"));
       return r.blob();
     }).then(function (b) {
       return new Promise(function (res, rej) {
         var fr = new FileReader();
         fr.onload = function () { res(String(fr.result)); };
-        fr.onerror = function () { rej(new Error("อ่านรูปไม่ได้")); };
+        fr.onerror = function () { rej(new Error(T("อ่านรูปไม่ได้"))); };
         fr.readAsDataURL(b);
       });
     });
@@ -2034,7 +2052,7 @@
     hideHover();
     openDrawer(null, null, it.scope || "range", { copyOf: it });
     copyAttachments(it);
-    toast((it.attachments || []).length ? "ก๊อปมาแล้ว รวมรูป " + it.attachments.length + " รูป — แก้วันแล้วกดบันทึก" : "ก๊อปมาแล้ว — แก้วันแล้วกดบันทึก");
+    toast((it.attachments || []).length ? T("ก๊อปมาแล้ว รวมรูป ") + it.attachments.length + T(" รูป — แก้วันแล้วกดบันทึก") : T("ก๊อปมาแล้ว — แก้วันแล้วกดบันทึก"));
   }
 
   function closeDrawer() {
@@ -2053,12 +2071,12 @@
     var p = item.posts || { total:0, done:0 }, t = item.tasks || { total:0, open:0 };
     var q = encodeURIComponent(item.id);
     el.className = "cc-links show";
-    el.innerHTML = "<h4>เชื่อมโยงกับรายการนี้</h4><div class=\"cc-linkrow\">" +
+    el.innerHTML = T("<h4>เชื่อมโยงกับรายการนี้</h4><div class=\"cc-linkrow\">") +
       '<a class="cc-linkbtn' + (p.total && p.done < p.total ? " warn" : "") + '" href="' + TASKS_BASE + "#/posts?campaign=" + q + '&range=all&view=list">' +
-        "โพสต์ <b>" + p.done + "/" + p.total + "</b></a>" +
+        T("โพสต์ <b>") + p.done + "/" + p.total + "</b></a>" +
       '<a class="cc-linkbtn' + (t.open ? " warn" : "") + '" href="' + TASKS_BASE + "#/all?campaign=" + q + '&status=">' +
-        "งาน <b>" + (t.total ? (t.open ? t.open + " ค้าง" : "ครบ " + t.total) : "0") + "</b></a>" +
-      '<a class="cc-linkbtn" href="' + TASKS_BASE + "#/new?campaign=" + q + '">+ สั่งงานสำหรับรายการนี้</a>' +
+        T("งาน <b>") + (t.total ? (t.open ? t.open + T(" ค้าง") : T("ครบ ") + t.total) : "0") + "</b></a>" +
+      '<a class="cc-linkbtn" href="' + TASKS_BASE + "#/new?campaign=" + q + T('">+ สั่งงานสำหรับรายการนี้</a>') +
       "</div>";
   }
 
@@ -2070,35 +2088,35 @@
       n++;
       return '<div class="cc-shot"><img src="' + API + "/attachments/" + a.id + '" alt="' + esc(a.fileName) + '">' +
              '<span class="cc-shot-num">' + n + "/" + total + "</span>" +
-             '<button type="button" class="cc-filedel" data-delfile="' + a.id + '" aria-label="ลบรูป">&times;</button></div>';
+             '<button type="button" class="cc-filedel" data-delfile="' + a.id + T('" aria-label="ลบรูป">&times;</button></div>');
     }).join("");
     html += pendingFiles.map(function (f, i) {
       n++;
       return '<div class="cc-shot pending"><img src="' + f.dataUrl + '" alt="' + esc(f.fileName) + '">' +
-             '<span class="cc-shot-num">' + n + "/" + total + " · ยังไม่บันทึก</span>" +
-             '<button type="button" class="cc-filedel" data-pending="' + i + '" aria-label="เอาออก">&times;</button></div>';
+             '<span class="cc-shot-num">' + n + "/" + total + T(" · ยังไม่บันทึก</span>") +
+             '<button type="button" class="cc-filedel" data-pending="' + i + T('" aria-label="เอาออก">&times;</button></div>');
     }).join("");
 
     var addBtn = '<button type="button" class="cc-addshot' + (total ? "" : " wide") + '" id="ccAddFile">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
       '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5L5 20"/></svg>' +
-      (total ? "เพิ่มรูป" : "เพิ่มรูปแรก") + "</button>";
+      (total ? T("เพิ่มรูป") : T("เพิ่มรูปแรก")) + "</button>";
 
     $("ccFiles").innerHTML = html + (total < 6 ? addBtn : "");
     $("ccFileHint").textContent = !online
-      ? "โหมดออฟไลน์: แนบรูปไม่ได้ ต้องเปิดผ่าน admin.kan-hub.com"
-      : (total ? "เลื่อนดูรูปได้ · สูงสุด 6 รูปต่อแคมเปญ (เก็บบนเซิร์ฟเวอร์ ทีมเห็นเหมือนกัน)"
-               : "ใส่รูปไว้จะได้เห็นทันทีว่ารายการนี้คืออะไร");
+      ? T("โหมดออฟไลน์: แนบรูปไม่ได้ ต้องเปิดผ่าน admin.kan-hub.com")
+      : (total ? T("เลื่อนดูรูปได้ · สูงสุด 6 รูปต่อแคมเปญ (เก็บบนเซิร์ฟเวอร์ ทีมเห็นเหมือนกัน)")
+               : T("ใส่รูปไว้จะได้เห็นทันทีว่ารายการนี้คืออะไร"));
   }
 
   /* ย่อรูปก่อนส่ง ไม่งั้นไฟล์จากกล้องมือถือใหญ่เกินลิมิต */
   function shrinkImage(file) {
     return new Promise(function (resolve, reject) {
       var reader = new FileReader();
-      reader.onerror = function () { reject(new Error("อ่านไฟล์ไม่ได้")); };
+      reader.onerror = function () { reject(new Error(T("อ่านไฟล์ไม่ได้"))); };
       reader.onload = function () {
         var img = new Image();
-        img.onerror = function () { reject(new Error("ไฟล์นี้ไม่ใช่รูป")); };
+        img.onerror = function () { reject(new Error(T("ไฟล์นี้ไม่ใช่รูป"))); };
         img.onload = function () {
           var w = img.width, h = img.height, scale = Math.min(1, MAX_IMAGE_PX / Math.max(w, h));
           var cv = document.createElement("canvas");
@@ -2124,9 +2142,9 @@
   }
 
   async function pickFiles(fileList) {
-    if (!online) { toast("ต้องเปิดผ่าน admin.kan-hub.com ถึงจะแนบรูปได้"); return; }
+    if (!online) { toast(T("ต้องเปิดผ่าน admin.kan-hub.com ถึงจะแนบรูปได้")); return; }
     var files = Array.prototype.slice.call(fileList).filter(function (f) { return f.type.indexOf("image/") === 0; });
-    if (!files.length) { toast("เลือกได้เฉพาะไฟล์รูป"); return; }
+    if (!files.length) { toast(T("เลือกได้เฉพาะไฟล์รูป")); return; }
     for (var i = 0; i < files.length; i++) {
       try {
         var shrunk = await shrinkImage(files[i]);
@@ -2135,13 +2153,13 @@
           await loadAll();
           renderAttachments(byId(editingId));
           render();
-          toast("แนบรูปแล้ว");
+          toast(T("แนบรูปแล้ว"));
         } else {
           pendingFiles.push(shrunk);
           renderAttachments(null);
         }
       } catch (e) {
-        toast("แนบรูปไม่สำเร็จ: " + e.message);
+        toast(T("แนบรูปไม่สำเร็จ: ") + e.message);
       }
     }
   }
@@ -2154,51 +2172,51 @@
 
     if (scope === "month") {
       var mv = $("cc-month").value; // YYYY-MM
-      if (!/^\d{4}-\d{2}$/.test(mv)) return { error: "เลือกเดือนก่อน" };
+      if (!/^\d{4}-\d{2}$/.test(mv)) return { error: T("เลือกเดือนก่อน") };
       var y = +mv.slice(0, 4), mo = +mv.slice(5, 7) - 1;
       start = iso(y, mo, 1);
       end = iso(y, mo, daysIn(y, mo));
       var mt1 = $("cc-t1").value, mt2 = $("cc-t2").value, mrt = getSeg("#cc-rep", "none");
-      if (mt1 && mt2 && mt2 < mt1) return { error: "เวลาจบต้องไม่มาก่อนเวลาเริ่ม" };
+      if (mt1 && mt2 && mt2 < mt1) return { error: T("เวลาจบต้องไม่มาก่อนเวลาเริ่ม") };
       var mrep = { type: mrt === "monthly" ? "monthly" : "none" };
       if (mrep.type === "monthly") {
         var um0 = $("cc-untilm").value;
-        if (!/^\d{4}-\d{2}$/.test(um0)) return { error: "ทำซ้ำ: เลือกเดือนสุดท้าย" };
-        if (um0 < mv) return { error: "ทำซ้ำ: เดือนสุดท้ายต้องไม่มาก่อนเดือนเริ่ม" };
+        if (!/^\d{4}-\d{2}$/.test(um0)) return { error: T("ทำซ้ำ: เลือกเดือนสุดท้าย") };
+        if (um0 < mv) return { error: T("ทำซ้ำ: เดือนสุดท้ายต้องไม่มาก่อนเดือนเริ่ม") };
         mrep.until = iso(+um0.slice(0, 4), +um0.slice(5, 7) - 1, daysIn(+um0.slice(0, 4), +um0.slice(5, 7) - 1));
         end = mrep.until;
       }
       schedule = (!mt1 && !mt2 && mrep.type === "none") ? null : { ranges: [{ s: start, e: iso(y, mo, daysIn(y, mo)) }], t1: mt1, t2: mt2, rep: mrep };
     } else {
       var ranges = getRanges();
-      if (!ranges.length) return { error: "เลือกวันเริ่ม" };
+      if (!ranges.length) return { error: T("เลือกวันเริ่ม") };
       for (var i = 0; i < ranges.length; i++) {
-        if (ranges[i].e < ranges[i].s) return { error: "ช่วงที่ " + (i + 1) + ": วันสิ้นสุดต้องไม่มาก่อนวันเริ่ม" };
+        if (ranges[i].e < ranges[i].s) return { error: T("ช่วงที่ ") + (i + 1) + T(": วันสิ้นสุดต้องไม่มาก่อนวันเริ่ม") };
       }
       ranges.sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
       var rt = getSeg("#cc-rep", "none");
       if (rt === "weekly") ranges = [{ s: ranges[0].s, e: ranges[0].s }];
       var t1 = $("cc-t1").value, t2 = $("cc-t2").value;
-      if (t1 && t2 && t2 < t1) return { error: "เวลาจบต้องไม่มาก่อนเวลาเริ่ม" };
+      if (t1 && t2 && t2 < t1) return { error: T("เวลาจบต้องไม่มาก่อนเวลาเริ่ม") };
       var rep = { type: rt };
       start = ranges[0].s;
       end = ranges.reduce(function (m, r) { return r.e > m ? r.e : m; }, ranges[0].e);
       if (rt !== "none") {
         rep.until = $("cc-until").value;
-        if (!rep.until) return { error: "ทำซ้ำ: เลือกวันที่ทำซ้ำไปจนถึง" };
-        if (rep.until < start) return { error: "ทำซ้ำ: วันสุดท้ายต้องไม่มาก่อนวันเริ่ม" };
+        if (!rep.until) return { error: T("ทำซ้ำ: เลือกวันที่ทำซ้ำไปจนถึง") };
+        if (rep.until < start) return { error: T("ทำซ้ำ: วันสุดท้ายต้องไม่มาก่อนวันเริ่ม") };
         end = rep.until;
         if (rt === "weekly") {
           rep.days = getDows();
-          if (!rep.days.length) return { error: "ทำซ้ำทุกสัปดาห์: เลือกวันก่อน (เช่น จ – พฤ)" };
+          if (!rep.days.length) return { error: T("ทำซ้ำทุกสัปดาห์: เลือกวันก่อน (เช่น จ – พฤ)") };
         }
       }
       var plain = ranges.length === 1 && !t1 && !t2 && rt === "none";
       schedule = plain ? null : { ranges: ranges, t1: t1, t2: t2, rep: rep };
     }
-    if (!name) return { error: "ใส่ชื่อก่อน" };
+    if (!name) return { error: T("ใส่ชื่อก่อน") };
     var accOn = $("cc-acc").checked;
-    if (accOn && !$("cc-accdetail").value.trim()) return { error: "ฝ่ายบัญชี: ใส่รายละเอียดว่าต้องตั้งค่าอะไร" };
+    if (accOn && !$("cc-accdetail").value.trim()) return { error: T("ฝ่ายบัญชี: ใส่รายละเอียดว่าต้องตั้งค่าอะไร") };
     var sub = getSub();
 
     return { value: {
@@ -2247,10 +2265,10 @@
       year = parseISO(data.start).getFullYear();
       closeDrawer();
       render();
-      toast(!online ? "บันทึกในเครื่องนี้ (ยังไม่ขึ้นเซิร์ฟเวอร์)"
-        : (res && res.accTaskId && !hadAcc ? "บันทึกแล้ว · สร้างงาน “ตั้งค่า" + (data.acc.type === "coupon" ? "คูปอง" : "โปรโมชั่น") + "ในระบบ” ให้ฝ่ายบัญชีแล้ว" : "บันทึกแล้ว") + (res && res.autoPosts ? " · ขึ้นตารางโพสต์ " + res.autoPosts + " แถว" + (res.promoTaskId ? " · แจ้งคุณอ้อมให้ทำโพสต์โปรฯ แล้ว" : "") : "") + (res && res.synced ? " · โพสต์ LINE ขยับตาม (เพิ่ม " + res.synced.add + " ลบ " + res.synced.del + ")" : ""));
+      toast(!online ? T("บันทึกในเครื่องนี้ (ยังไม่ขึ้นเซิร์ฟเวอร์)")
+        : (res && res.accTaskId && !hadAcc ? T("บันทึกแล้ว · สร้างงาน “ตั้งค่า") + (data.acc.type === "coupon" ? T("คูปอง") : T("โปรโมชั่น")) + T("ในระบบ” ให้ฝ่ายบัญชีแล้ว") : T("บันทึกแล้ว")) + (res && res.autoPosts ? T(" · ขึ้นตารางโพสต์ ") + res.autoPosts + T(" แถว") + (res.promoTaskId ? T(" · แจ้งคุณอ้อมให้ทำโพสต์โปรฯ แล้ว") : "") : "") + (res && res.synced ? T(" · โพสต์ LINE ขยับตาม (เพิ่ม ") + res.synced.add + T(" ลบ ") + res.synced.del + ")" : ""));
     } catch (e) {
-      $("ccErr").textContent = "บันทึกไม่สำเร็จ: " + e.message;
+      $("ccErr").textContent = T("บันทึกไม่สำเร็จ: ") + e.message;
     } finally {
       $("ccSave").disabled = false;
     }
@@ -2260,14 +2278,14 @@
     var it = byId(editingId);
     if (!it) return;
     var lk = linkedOf([it.id]);
-    if (!confirm('ลบ "' + it.name + '" ออกจากปฏิทิน?' + (lk ? "\n\nของที่ผูกไว้จะถูกลบตามด้วย: " + lk + "\n(ย้อนคืนได้จากหน้าประวัติการแก้ไข)" : ""))) return;
+    if (!confirm(T('ลบ "') + it.name + T('" ออกจากปฏิทิน?') + (lk ? T("\n\nของที่ผูกไว้จะถูกลบตามด้วย: ") + lk + T("\n(ย้อนคืนได้จากหน้าประวัติการแก้ไข)") : ""))) return;
     try {
-      if (online) { var dr = await api("/campaigns/" + editingId, { method:"DELETE" }); await loadAll(); if (dr && (dr.tasks || dr.posts)) setTimeout(function () { toast("ลบแล้ว · งาน " + (dr.tasks || 0) + " · โพสต์ " + (dr.posts || 0) + " หายตามแล้ว"); }, 50); }
+      if (online) { var dr = await api("/campaigns/" + editingId, { method:"DELETE" }); await loadAll(); if (dr && (dr.tasks || dr.posts)) setTimeout(function () { toast(T("ลบแล้ว · งาน ") + (dr.tasks || 0) + T(" · โพสต์ ") + (dr.posts || 0) + T(" หายตามแล้ว")); }, 50); }
       else { items = items.filter(function (x) { return x.id !== editingId; }); cacheLocal(); }
       closeDrawer();
       render();
-      toast("ลบแล้ว");
-    } catch (e) { toast("ลบไม่สำเร็จ: " + e.message); }
+      toast(T("ลบแล้ว"));
+    } catch (e) { toast(T("ลบไม่สำเร็จ: ") + e.message); }
   }
 
   /* ดึงใหม่เองทุก 45 วิ และตอนกลับมาที่แท็บ — แก้ในตารางโพสต์/งานแล้วปฏิทินเห็นตาม (นนท์ 29 ก.ย. 69)
@@ -2313,7 +2331,7 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    toast("ดาวน์โหลดไฟล์สำรองแล้ว (ไม่รวมรูป)");
+    toast(T("ดาวน์โหลดไฟล์สำรองแล้ว (ไม่รวมรูป)"));
   }
   function importFile(file) {
     var reader = new FileReader();
@@ -2322,11 +2340,11 @@
       try {
         var parsed = JSON.parse(String(reader.result));
         incoming = Array.isArray(parsed) ? parsed : parsed.items;
-      } catch (e) { toast("ไฟล์นี้อ่านไม่ได้"); return; }
-      if (!Array.isArray(incoming)) { toast("ไฟล์นี้ไม่มีข้อมูลแคมเปญ"); return; }
+      } catch (e) { toast(T("ไฟล์นี้อ่านไม่ได้")); return; }
+      if (!Array.isArray(incoming)) { toast(T("ไฟล์นี้ไม่มีข้อมูลแคมเปญ")); return; }
       var valid = incoming.filter(function (x) { return x && x.name && x.start; });
-      if (!valid.length) { toast("ไม่พบแคมเปญในไฟล์"); return; }
-      if (!confirm("นำเข้า " + valid.length + " แคมเปญ เพิ่มเข้าไปในระบบ?")) return;
+      if (!valid.length) { toast(T("ไม่พบแคมเปญในไฟล์")); return; }
+      if (!confirm(T("นำเข้า ") + valid.length + T(" แคมเปญ เพิ่มเข้าไปในระบบ?"))) return;
       try {
         if (online) {
           for (var i = 0; i < valid.length; i++) {
@@ -2345,8 +2363,8 @@
           cacheLocal();
         }
         render();
-        toast("นำเข้า " + valid.length + " แคมเปญแล้ว");
-      } catch (e) { toast("นำเข้าไม่สำเร็จ: " + e.message); }
+        toast(T("นำเข้า ~done") + valid.length + T(" แคมเปญแล้ว"));
+      } catch (e) { toast(T("นำเข้าไม่สำเร็จ: ") + e.message); }
     };
     reader.readAsText(file);
   }
@@ -2430,7 +2448,7 @@
     var kseg = e.target.closest("#cc-sub [data-sub]");
     if (kseg) {
       setSub(kseg.dataset.sub);
-      if (!editingId && !dupFrom) $("ccDrawerTitle").textContent = "เพิ่ม" + SUB[kseg.dataset.sub].th;
+      if (!editingId && !dupFrom) $("ccDrawerTitle").textContent = T("เพิ่ม") + SUB[kseg.dataset.sub].th;
       return;
     }
     var repb = e.target.closest("#cc-rep button");
@@ -2536,7 +2554,7 @@
         await loadAll();
         renderAttachments(byId(editingId));
         render();
-      } catch (err) { toast("ลบรูปไม่สำเร็จ"); }
+      } catch (err) { toast(T("ลบรูปไม่สำเร็จ")); }
       return;
     }
     var delPending = e.target.closest("[data-pending]");
