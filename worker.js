@@ -5,6 +5,7 @@
 
 import { handleTaskApi, ensureTaskSchema, authFor, canSee, loadFlows, handleTicketIntake, handleSaleLead, campaignPurge, viewOnlyFor } from "./worker-tasks.js";
 import { handleMcp } from "./worker-mcp.js";
+import { accSync } from "./worker-cal.js";
 import { runScheduled, handleLarkApi, handleLarkEvent } from "./worker-lark.js";
 import { runDueBlasts, ensureBlastSchema } from "./worker-blast.js";
 import { pushTick } from "./worker-push.js";
@@ -218,6 +219,21 @@ function clean(input) {
 
 /* ติ๊ก "ให้ฝ่ายบัญชีตั้งค่าในระบบ" → สร้างงานให้ฝ่ายบัญชีครั้งเดียวต่อรายการ ผูกกับรายการในปฏิทิน
    กำหนดส่ง 18:00 วันก่อนเริ่ม (เลยแล้วใช้วันนี้) · งานเดิมยังอยู่ = ไม่สร้างซ้ำ แค่ต่อรายละเอียดใหม่ถ้าแก้ */
+/* ปฏิทินแบบใหม่ (ธ.ค. 69): โปรโมชั่นทุกอันแจ้งฝ่ายบัญชีเมื่อเพิ่ม/ลบ/แก้ส่วนที่อยู่บนปุ่ม POS (worker-cal.js)
+   รายการชนิดอื่นที่ติ๊กกล่องฝ่ายบัญชีไว้ (หน้าแบบเก่า) ยังใช้ syncAccTask เหมือนเดิม
+   พังก็ไม่ให้การบันทึกรายการล้ม · คืน true = แจ้งฝ่ายบัญชีแล้ว */
+async function accFor(db, env, was, now, v, campId, staffId) {
+  try {
+    if ((was && was.kind === "promo") || (now && now.kind === "promo")) {
+      await ensureTaskSchema(db, env);
+      const r = await accSync(db, was, now, staffId);
+      return !!(r && r.told);
+    }
+    if (v && v.acc && v.acc.need) await syncAccTask(db, campId, v, staffId);
+  } catch (e) { console.error("acc sync:", e && e.message); }
+  return false;
+}
+
 async function syncAccTask(db, campId, v, staffId) {
   const acc = v.acc;
   if (!acc || !acc.need) return acc;
@@ -512,11 +528,12 @@ async function handleApi(request, env, url, ctx) {
     ).bind(id, v.name, v.start, v.end, v.scope, v.status, v.channels, v.branches, v.budget,
            v.owner, v.note, v.color, now, now, v.kind, v.sub, v.schedule, acc0 ? JSON.stringify(acc0) : "", v.custMsg, who.id).run();
     v.acc = acc0;
-    const acc = await syncAccTask(db, id, v, who.id);
+    const told = await accFor(db, env, null, Object.assign({ id: id }, v), v, id, who.id);
+    const acc = v.acc;
     /* แถวโพสต์ + งานทำโพสต์โปรฯ — พังก็ไม่ให้การบันทึกรายการล้ม */
     let auto = null;
     try { auto = await autoPostsForCampaign(db, id, v, who.id); } catch (e) { console.error("auto posts:", e && e.message); }
-    return json({ id: id, accTaskId: acc && acc.taskId || null, autoPosts: auto ? auto.posts : 0, promoTaskId: auto ? auto.taskId : null });
+    return json({ id: id, accTaskId: acc && acc.taskId || null, autoPosts: auto ? auto.posts : 0, promoTaskId: auto ? auto.taskId : null, accTold: told });
   }
 
   /* ---- แก้หลายรายการทีเดียว (นนท์ 27 ก.ย. 69) — ครั้งละไม่เกิน 10 รายการ ----
@@ -538,6 +555,8 @@ async function handleApi(request, env, url, ctx) {
     const now = new Date().toISOString();
 
     if (act === "delete") {
+      let told = false;
+      for (const r of rows) if (await accFor(db, env, Object.assign({}, r, { kind: CAMPAIGN_SUBS[subOfRow(r)].kind }), null, null, r.id, who.id)) told = true;
       /* ลบกิจกรรม = ลบงาน/งานป้าย/โพสต์ที่ผูกไว้ด้วย (นนท์ 29 ก.ย. 69) */
       const pg = await campaignPurge(db, rows.map((r) => r.id), who.id);
       const st = pg.stmts.slice();
@@ -546,7 +565,7 @@ async function handleApi(request, env, url, ctx) {
           db.prepare("DELETE FROM campaigns WHERE id = ?").bind(r.id));
       }
       await db.batch(st);
-      return json({ ok: true, changed: rows.length, tasks: pg.tasks, posts: pg.posts });
+      return json({ ok: true, changed: rows.length, tasks: pg.tasks, posts: pg.posts, accTold: told });
     }
 
     /* ตั้งเป็นของฉัน — รายการเก่าที่ไม่รู้ว่าใครสร้าง เลือกหลายอันแล้วรับเป็นของตัวเอง (นนท์ 30 ต.ค. 69) */
@@ -600,11 +619,15 @@ async function handleApi(request, env, url, ctx) {
       "UPDATE campaigns SET start_date=?, end_date=?, scope=?, status=?, owner=?, branches=?, kind=?, sub=?, color=?, schedule=?, updated_at=? WHERE id=?"
     ).bind(v.start, v.end, v.scope, v.status, v.owner, JSON.stringify(v.branches), v.kind, v.sub, v.color,
            v.schedule ? JSON.stringify(v.schedule) : "", now, id)));
-    /* วันเปลี่ยน → งานฝ่ายบัญชีที่ผูกอยู่อัปเดตช่วงวันในรายละเอียดตาม */
-    if (act === "shift" || act === "dates") {
-      for (const u of updates) if (u.v.acc && u.v.acc.need) await syncAccTask(db, u.id, u.v, who.id);
+    /* วัน/สาขา/ประเภทเปลี่ยน → ฝ่ายบัญชีได้แจ้งเตือน + งานอัปเดต (โปรฯ) · แบบเก่า: งานที่ผูกอยู่อัปเดตช่วงวันตาม */
+    let told = false;
+    for (const u of updates) {
+      const r = rows.filter((x) => x.id === u.id)[0];
+      const was = Object.assign({}, r, { kind: CAMPAIGN_SUBS[subOfRow(r)].kind });
+      const legacy = (act === "shift" || act === "dates") ? u.v : null;
+      if (await accFor(db, env, was, Object.assign({ id: u.id, custMsg: r.cust_msg || "" }, u.v), legacy, u.id, who.id)) told = true;
     }
-    return json({ ok: true, changed: updates.length });
+    return json({ ok: true, changed: updates.length, accTold: told });
   }
 
   const idMatch = path.match(/^\/campaigns\/([A-Za-z0-9_-]{1,40})$/);
@@ -616,7 +639,7 @@ async function handleApi(request, env, url, ctx) {
       const parsed = clean(body);
       if (parsed.error) return json({ error: parsed.error }, 400);
       const v = parsed.value;
-      const old = await db.prepare("SELECT kind, sub, schedule, acc, start_date, end_date, cust_msg FROM campaigns WHERE id = ?").bind(id).first();
+      const old = await db.prepare("SELECT * FROM campaigns WHERE id = ?").bind(id).first();
       if (!old) return json({ error: "ไม่พบแคมเปญนี้" }, 404);
       /* client ที่ไม่รู้จักช่องใหม่ (MCP / หน้าเก่าที่ค้าง cache) ต้องไม่ล้างของเดิมทิ้ง */
       if (!parsed.has.sub && v.kind === CAMPAIGN_SUBS[subOfRow(old)].kind) {
@@ -635,11 +658,14 @@ async function handleApi(request, env, url, ctx) {
       ).bind(v.name, v.start, v.end, v.scope, v.status, v.channels, v.branches, v.budget,
              v.owner, v.note, v.color, new Date().toISOString(), v.kind, v.sub, v.schedule,
              v.acc ? JSON.stringify(v.acc) : "", v.custMsg, id).run();
-      const acc = await syncAccTask(db, id, v, who.id);
-      return json({ ok: true, accTaskId: acc && acc.taskId || null });
+      const told = await accFor(db, env, Object.assign({}, old, { kind: CAMPAIGN_SUBS[subOfRow(old)].kind }), Object.assign({ id: id }, v), v, id, who.id);
+      const acc = v.acc;
+      return json({ ok: true, accTaskId: acc && acc.taskId || null, accTold: told });
     }
 
     if (method === "DELETE") {
+      const row0 = await db.prepare("SELECT * FROM campaigns WHERE id = ?").bind(id).first();
+      const told = row0 ? await accFor(db, env, Object.assign({}, row0, { kind: CAMPAIGN_SUBS[subOfRow(row0)].kind }), null, null, id, who.id) : false;
       /* ลบกิจกรรม = งาน งานป้าย และแถวในตารางโพสต์ที่สร้างผูกไว้หายตามหมด (นนท์ 29 ก.ย. 69)
          เดิมแค่ปลดลิงก์ ของค้างอยู่ในตารางโพสต์/งานป้าย · สภาพก่อนลบอยู่ในหน้าประวัติ ย้อนคืนได้ */
       const pg = await campaignPurge(db, [id], who.id);
@@ -647,7 +673,7 @@ async function handleApi(request, env, url, ctx) {
         db.prepare("DELETE FROM attachments WHERE campaign_id = ?").bind(id),
         db.prepare("DELETE FROM campaigns WHERE id = ?").bind(id),
       ]));
-      return json({ ok: true, tasks: pg.tasks, posts: pg.posts });
+      return json({ ok: true, tasks: pg.tasks, posts: pg.posts, accTold: told });
     }
 
     if (method === "POST" && url.searchParams.get("action") === "attach") {

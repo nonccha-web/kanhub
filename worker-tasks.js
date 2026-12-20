@@ -1,3 +1,4 @@
+import { handleCalApi } from "./worker-cal.js";
 import { handlePushApi, ensurePushSchema } from "./worker-push.js";
 import { notifyReviewSubmitted, sendLark } from "./worker-lark.js";
 import STOCK_PRICES from "./src/lib/stock-prices.json";
@@ -326,6 +327,11 @@ const ALTERS = [
   "ALTER TABLE staff ADD COLUMN perms TEXT",
   /* รหัสพนักงานจากทะเบียน HR (นำเข้า 30 ก.ย. 69) — เก็บไว้อ้างอิง ไม่ส่งออกหน้าเข้าสู่ระบบ */
   "ALTER TABLE staff ADD COLUMN emp_code TEXT",
+  /* ปฏิทินการตลาดแบบใหม่ (ธ.ค. 69) — ชนิดงานจากปุ่มมอบงาน (aw, clip, sign, sys = ฝ่ายบัญชี, auto = งานที่ระบบสร้าง)
+     content = art | video → ขึ้นในหน้า "สิ่งที่ต้องทำ" ของตารางโพสต์ · cal_notes = แจ้งเตือนฝ่ายบัญชี */
+  "ALTER TABLE tasks ADD COLUMN job_kind TEXT",
+  "ALTER TABLE tasks ADD COLUMN content TEXT",
+  "CREATE TABLE IF NOT EXISTS cal_notes (id TEXT PRIMARY KEY, at TEXT NOT NULL, by_id TEXT, campaign_id TEXT, name TEXT, text_th TEXT, text_en TEXT, lines_th TEXT, lines_en TEXT, task_id TEXT, read INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS join_requests (id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, first_name TEXT NOT NULL, last_name TEXT NOT NULL, " +
     "sections TEXT NOT NULL DEFAULT '', want_user TEXT NOT NULL, pw_salt TEXT NOT NULL, pw_hash TEXT NOT NULL, " +
     "status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT)",
@@ -486,6 +492,7 @@ export function featureOfPath(path) {
   if (/^\/tickets(\/|$)/.test(path)) return "tickets";
   if (/^\/kpis?(\/|$)/.test(path)) return "kpi";
   if (/^\/campaigns(\/|$)/.test(path)) return "cal";
+  if (/^\/cal\//.test(path)) return "cal";   /* ปฏิทินแบบใหม่: ทีม มอบงาน ย้ายงาน */
   return null;
 }
 export function viewOnlyFor(row, path) {
@@ -1098,6 +1105,8 @@ function rowToTask(r) {
     campaignId: r.campaign_id || null,
     nSub: r.n_sub || 0,
     nSubDone: r.n_sub_done || 0,
+    jobKind: r.job_kind || null,
+    content: r.content || null,
   };
 }
 
@@ -1156,7 +1165,8 @@ function cleanTask(input, kpiIds, staffIds, campaignIds) {
     : [];
   const parentId = input.parentId ? String(input.parentId).slice(0, 40) : null;
   const campaignId = input.campaignId && campaignIds && campaignIds.has(input.campaignId) ? input.campaignId : null;
-  return { value: { title, detail, kpiId, status, dueAt, repeat, repeatDays, priority, assignees, parentId, campaignId, taskType, taskKind, support, hours, signW, signH, signQty, signBranch, branch } };
+  const content = input.content === "art" || input.content === "video" ? input.content : null;
+  return { value: { title, detail, kpiId, status, dueAt, repeat, repeatDays, priority, assignees, parentId, campaignId, taskType, taskKind, support, hours, signW, signH, signQty, signBranch, branch, content } };
 }
 
 async function loadIdSets(db) {
@@ -1311,6 +1321,8 @@ export async function handleTaskApi(request, env, url, path, method, ctx) {
   const canUpdateOthers = taskAdmin || !!me.can_update_others;
   /* เลื่อนกำหนดส่งได้เอง — ปกติสงวนไว้ให้หัวหน้ากับคนสั่งงาน เปิดรายคนได้ */
   const canReschedule = taskAdmin || !!me.can_reschedule;
+  /* ปฏิทินการตลาดแบบใหม่: ทีม งานรอบปฏิทิน มอบงาน ย้ายงาน แจ้งเตือนฝ่ายบัญชี — โค้ดอยู่ worker-cal.js */
+  if (path.indexOf("/cal/") === 0) return handleCalApi(db, me, { taskAdmin, canReschedule }, path, method, url, method === "GET" ? {} : await readBody(request));
   /* ---- ขอเข้าระบบ (นนท์ 28 ก.ย. 69) ----
      บัญชีชั่วคราว (pending) กรอกฟอร์ม → หัวหน้าอนุมัติ/ปฏิเสธในหน้าทีม → อนุมัติแล้วบัญชีกลายเป็นชื่อ/รหัส/สิทธิ์ที่ขอ */
   if (me.pending) {
@@ -2558,11 +2570,11 @@ export async function handleTaskApi(request, env, url, path, method, ctx) {
       const id = newId("t_");
       ids.push(id);
       stmts.push(db.prepare(
-        "INSERT INTO tasks (id,title,detail,kpi_id,status,due_at,repeat,repeat_days,priority,created_by,created_at,updated_at,done_at,parent_id,campaign_id,task_type,task_kind,hours,support,due_original,sign_w,sign_h,sign_qty,sign_branch,branch) " +
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+        "INSERT INTO tasks (id,title,detail,kpi_id,status,due_at,repeat,repeat_days,priority,created_by,created_at,updated_at,done_at,parent_id,campaign_id,task_type,task_kind,hours,support,due_original,sign_w,sign_h,sign_qty,sign_branch,branch,content) " +
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
       ).bind(id, v.title, v.detail, v.kpiId, v.status, v.dueAt, v.repeat, v.repeatDays, v.priority, me.id, now, now,
              v.status === "done" ? now : null, v.parentId, v.campaignId, v.taskType, v.taskKind, v.hours, v.support, v.dueAt,
-             v.signW, v.signH, v.signQty, v.signBranch, v.branch));
+             v.signW, v.signH, v.signQty, v.signBranch, v.branch, v.content));
       if (!v.parentId) signMains.push(id);   /* ensureSignStages เช็คเองว่าประเภทนี้มี flow ไหม */
       for (const sid of v.assignees) {
         stmts.push(db.prepare("INSERT OR IGNORE INTO task_assignees (task_id, staff_id) VALUES (?,?)").bind(id, sid));
