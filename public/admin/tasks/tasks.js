@@ -114,7 +114,9 @@
      ค่าคงที่ระดับไฟล์ (POST_KIND ฯลฯ) ต้องเก็บเป็นไทยไว้ แล้วห่อ L() ตอนแสดง เพราะตอนโหลดไฟล์ยังไม่รู้ว่าอยู่หน้าไหน */
   var I18N = global.KAN_I18N;
   I18N.page = 'posts';
-  I18N.scope = function () { return !!(S.me && S.route && S.route.name === 'posts'); };
+  /* งานทั้งหมด (#/all, #/me, #/task, #/new) มีโหมดอังกฤษด้วย (นนท์ 18 ธ.ค. 69) — ใช้คำแปลชุด 'tasks' */
+  var EN_ROUTES = { posts: 'posts', all: 'tasks', me: 'tasks', task: 'tasks', new: 'tasks' };
+  I18N.scope = function () { return !!(S.me && S.route && EN_ROUTES[S.route.name]); };
   function L(s) { return I18N.t(s); }
   function yr2(d) { return I18N.on() ? String(d.getFullYear()) : String(d.getFullYear() + 543).slice(-2); }
 
@@ -241,7 +243,7 @@
   function campaignLabel(c) {
     var a = new Date(c.start + 'T00:00:00'), b = new Date((c.end || c.start) + 'T00:00:00');
     var when = a.getTime() === b.getTime() ? fmtDate(a) : fmtDate(a) + ' – ' + fmtDate(b);
-    return (CAMP_KIND[c.kind] || '') + ' · ' + c.name + ' (' + when + ')';
+    return L(CAMP_KIND[c.kind] || '') + ' · ' + c.name + ' (' + when + ')';
   }
   /* ช่องเลือกรายการในปฏิทิน ใช้ทั้งฟอร์มโพสต์ ฟอร์มงาน และการ์ดร่าง */
   function campaignSelect(attrs, selected) {
@@ -301,18 +303,20 @@
     return d.getDate() + ' ' + L(MON_TH[d.getMonth()]) + (withYear ? ' ' + yr2(d) : '');
   }
   function fmtDue(t) {
-    if (t.repeat === 'daily') return 'ทุกวัน ' + (t.dueAt ? fmtTime(new Date(t.dueAt)) : '');
+    if (t.repeat === 'daily') return L('ทุกวัน') + ' ' + (t.dueAt ? fmtTime(new Date(t.dueAt)) : '');
     /* eslint-disable-next-line no-unreachable */
-    if (t.repeat === 'weekly') return 'ทุก' + (t.dueAt ? DAY_TH[new Date(t.dueAt).getDay()] + ' ' + fmtTime(new Date(t.dueAt)) : 'สัปดาห์');
-    if (t.repeat === 'monthly') return 'ทุกเดือน' + (t.dueAt ? ' วันที่ ' + new Date(t.dueAt).getDate() + ' ' + fmtTime(new Date(t.dueAt)) : '');
-    if (!t.dueAt) return 'ไม่กำหนด';
+    if (t.repeat === 'weekly') return I18N.on() ? 'Every ' + (t.dueAt ? L(DAY_TH[new Date(t.dueAt).getDay()]) + ' ' + fmtTime(new Date(t.dueAt)) : 'week')
+      : 'ทุก' + (t.dueAt ? DAY_TH[new Date(t.dueAt).getDay()] + ' ' + fmtTime(new Date(t.dueAt)) : 'สัปดาห์');
+    if (t.repeat === 'monthly') return I18N.on() ? 'Monthly' + (t.dueAt ? ' on day ' + new Date(t.dueAt).getDate() + ' ' + fmtTime(new Date(t.dueAt)) : '')
+      : 'ทุกเดือน' + (t.dueAt ? ' วันที่ ' + new Date(t.dueAt).getDate() + ' ' + fmtTime(new Date(t.dueAt)) : '');
+    if (!t.dueAt) return L('ไม่กำหนด');
     var d = new Date(t.dueAt), now = new Date();
     var diff = Math.round((startOfDay(d) - startOfDay(now)) / 86400000);
     var day;
-    if (diff === 0) day = 'วันนี้';
-    else if (diff === 1) day = 'พรุ่งนี้';
-    else if (diff === -1) day = 'เมื่อวาน';
-    else if (diff > 1 && diff < 7) day = DAY_TH[d.getDay()] + ' ' + fmtDate(d);
+    if (diff === 0) day = L('วันนี้');
+    else if (diff === 1) day = L('พรุ่งนี้');
+    else if (diff === -1) day = L('เมื่อวาน');
+    else if (diff > 1 && diff < 7) day = L(DAY_TH[d.getDay()]) + ' ' + fmtDate(d);
     else day = fmtDate(d, d.getFullYear() !== now.getFullYear());
     return day + ' ' + fmtTime(d);
   }
@@ -320,15 +324,15 @@
     if (!iso) return '';
     var d = new Date(iso), now = new Date();
     var m = Math.round((now - d) / 60000);
-    if (m < 1) return 'เมื่อกี้';
-    if (m < 60) return m + ' นาทีที่แล้ว';
+    if (m < 1) return L('เมื่อกี้');
+    if (m < 60) return L(m + ' นาทีที่แล้ว');
     var h = Math.round(m / 60);
-    if (h < 24 && sameDay(d, now)) return h + ' ชม.ที่แล้ว';
+    if (h < 24 && sameDay(d, now)) return L(h + ' ชม.ที่แล้ว');
     var diff = Math.round((startOfDay(now) - startOfDay(d)) / 86400000);
-    if (diff === 1) return 'เมื่อวาน ' + fmtTime(d);
+    if (diff === 1) return L('เมื่อวาน') + ' ' + fmtTime(d);
     return fmtDate(d, d.getFullYear() !== now.getFullYear()) + ' ' + fmtTime(d);
   }
-  function fmtFull(iso) { if (!iso) return '—'; var d = new Date(iso); return DAY_TH[d.getDay()] + ' ' + fmtDate(d, true) + ' ' + fmtTime(d); }
+  function fmtFull(iso) { if (!iso) return '—'; var d = new Date(iso); return L(DAY_TH[d.getDay()]) + ' ' + fmtDate(d, true) + ' ' + fmtTime(d); }
   function toLocalInput(iso) {
     if (!iso) return '';
     var d = new Date(iso);
@@ -867,7 +871,7 @@
     var es = effStatus(t), late = isLate(t), st = late ? 'late' : es;
     var dueCls = late ? 'late' : (isToday(t) && es !== 'done' ? 'today' : '');
     var mark = es === 'done' ? '✓' : (es === 'blocked' ? '!' : (es === 'review' ? '?' : ''));
-    var sub = t.nUpdates > 1 ? ('อัปเดต ' + fmtAgo(t.lastUpdate)) : (t.nFiles ? t.nFiles + ' รูป' : '');
+    var sub = t.nUpdates > 1 ? (L('อัปเดต') + ' ' + fmtAgo(t.lastUpdate)) : (t.nFiles ? L(t.nFiles + ' รูป') : '');
     var cycle = t.repeat
       ? (es === 'done'
           ? '<span class="pill done">' + ({ daily: 'อัปเดตแล้ววันนี้', weekly: 'อัปเดตแล้วสัปดาห์นี้', monthly: 'อัปเดตแล้วเดือนนี้' }[t.repeat] || 'อัปเดตแล้ว') + '</span>'
@@ -1325,14 +1329,14 @@
       var h = (S.viewAs ? '<div class="postbar warn">กำลังดูในมุมของ <b>' + esc(whoS.name) + '</b> — อ่านอย่างเดียว ' +
           '<button type="button" class="btn-text" data-viewas-off>เลิกดู</button></div>' : '') +
         '<div class="top"><div><span class="kicker">' + (S.viewAs ? 'งานของ ' + esc(shortName(whoS)) : 'งานของฉัน') + '</span>' +
-        '<h1>' + (S.viewAs ? esc(whoS.name) : 'สวัสดี ' + esc(shortName(S.me))) + '</h1>' +
+        '<h1>' + (S.viewAs ? esc(whoS.name) : L('สวัสดี') + ' ' + esc(shortName(S.me))) + '</h1>' +
         '<p>' + (open ? 'มีงานค้าง ' + open + ' รายการ' + (b.late.length ? ' · เลยกำหนด ' + b.late.length : '') + (b.today.length ? ' · ครบกำหนดวันนี้ ' + b.today.length : '') : 'ไม่มีงานค้าง เยี่ยม') +
         '</p></div><div class="top-r"><a class="btn-ghost" href="#/all">ดูงานทั้งหมด</a>' +
         (readOnly() ? '' : '<a class="btn" href="#/new">+ สั่งงาน</a>') + '</div></div>';
       h += '<div class="cards">' +
         '<article class="hot"><span class="l">' + (S.viewAs ? 'งานค้างของเขา' : 'งานค้างของฉัน') + '</span><b>' + open + '</b><small>ยังไม่เสร็จ รวมงานประจำ</small></article>' +
         '<article' + (b.late.length ? ' class="bad"' : '') + '><span class="l">เลยกำหนด</span><b>' + b.late.length + '</b><small>ต้องเคลียร์ก่อน</small></article>' +
-        '<article' + (b.today.length ? ' class="warn"' : '') + '><span class="l">ครบกำหนดวันนี้</span><b>' + b.today.length + '</b><small>' + esc(DAY_TH[new Date().getDay()] + ' ' + fmtDate(new Date())) + '</small></article>' +
+        '<article' + (b.today.length ? ' class="warn"' : '') + '><span class="l">ครบกำหนดวันนี้</span><b>' + b.today.length + '</b><small>' + esc(L(DAY_TH[new Date().getDay()]) + ' ' + fmtDate(new Date())) + '</small></article>' +
         '<article><span class="l">เสร็จแล้ว</span><b>' + b.done.length + '</b><small>ทั้งหมดที่เคยทำ</small></article></div>';
       /* งานที่คนอื่นส่งมาให้เราตรวจ — ขึ้นก่อนงานของตัวเอง เพราะมันค้างที่เรา ไม่ใช่ค้างที่เขา */
       var toReview = readOnly() ? [] : all.filter(function (t) {
@@ -1530,8 +1534,8 @@
   function rvTaskBody(t, lane) {
     var k = kpiById(t.kpiId), es = effStatus(t);
     var when = lane === 'review'
-      ? 'ส่งเมื่อ ' + fmtAgo(t.submittedAt || t.updatedAt)
-      : 'ปิดเมื่อ ' + fmtAgo(t.doneAt || t.updatedAt) + (t.approvedBy ? ' โดย ' + esc(shortName(staffById(t.approvedBy))) : '');
+      ? L('ส่งเมื่อ') + ' ' + fmtAgo(t.submittedAt || t.updatedAt)
+      : L('ปิดเมื่อ') + ' ' + fmtAgo(t.doneAt || t.updatedAt) + (t.approvedBy ? ' ' + L('โดย') + ' ' + esc(shortName(staffById(t.approvedBy))) : '');
     return '<div class="rvlane ' + lane + '">' + RV_LANE_TH[lane] + '</div>' +
       '<h2>' + esc(t.title) + '</h2>' +
       '<div class="rvmeta">' + avatars(t.assignees) +
@@ -2346,16 +2350,16 @@
       var h = (S.viewAs ? '<div class="postbar warn">กำลังดูในมุมของ <b>' + esc(whoS.name) + '</b> — อ่านอย่างเดียว ' +
           '<button type="button" class="btn-text" data-viewas-off>เลิกดู</button></div>' : '') +
         '<div class="top"><div><span class="kicker">' + (mineView ? 'งานของฉัน' : 'งานทั้งหมดของทีม') + '</span>' +
-        '<h1>' + (mineView ? (S.viewAs ? esc(whoS.name) : 'สวัสดี ' + esc(shortName(S.me))) : 'ภาพรวมงาน') + '</h1>' +
+        '<h1>' + (mineView ? (S.viewAs ? esc(whoS.name) : L('สวัสดี') + ' ' + esc(shortName(S.me))) : 'ภาพรวมงาน') + '</h1>' +
         '<p>' + (mineView
           ? (openS.length ? 'มีงานค้าง ' + openS.length + ' รายการ' + (lateS.length ? ' · เลยกำหนด ' + lateS.length : '') + (todayS.length ? ' · ครบกำหนดวันนี้ ' + todayS.length : '') : 'ไม่มีงานค้าง เยี่ยม')
           : 'ทุกงานที่สั่งไว้ แยกดูตามคน ตาม KPI หรือตามกำหนดส่ง — กดที่งานเพื่อดูรายละเอียดและรูปที่ทีมอัปเดต') + '</p>' +
         (S.me.branchScope ? '<p><span class="pill kind">' + esc(S.me.branchScope) + '</span> บัญชีนี้เห็นเฉพาะงานของสาขา ' + esc(S.me.branchScope) + ' และงานที่มอบให้ตัวเอง</p>' : '') + '</div>' +
-        '<div class="top-r">' + (amOwner() ? '<a class="btn-ghost" href="#/kpi">KPI 2570</a>' : '') + (readOnly() ? '' : '<a class="btn" href="#/new">+ สั่งงาน</a>') + '</div></div>';
+        '<div class="top-r">' + I18N.seg('seg ui-lang') + (amOwner() ? '<a class="btn-ghost" href="#/kpi">KPI ' + (I18N.on() ? '2027' : '2570') + '</a>' : '') + (readOnly() ? '' : '<a class="btn" href="#/new">+ สั่งงาน</a>') + '</div></div>';
       h += '<div class="cards">' +
         '<article class="hot" data-go="open"><span class="l">' + (mineView ? 'งานค้างของฉัน' : 'งานค้างทั้งทีม') + '</span><b>' + openS.length + '</b><small>รวมงานประจำ</small></article>' +
         '<article' + (lateS.length ? ' class="bad"' : '') + ' data-go="late"><span class="l">เลยกำหนด</span><b>' + lateS.length + '</b><small>กดเพื่อดูเฉพาะที่เลยกำหนด</small></article>' +
-        '<article' + (todayS.length ? ' class="warn"' : '') + '><span class="l">ครบกำหนดวันนี้</span><b>' + todayS.length + '</b><small>' + esc(DAY_TH[now.getDay()] + ' ' + fmtDate(now)) + '</small></article>' +
+        '<article' + (todayS.length ? ' class="warn"' : '') + '><span class="l">ครบกำหนดวันนี้</span><b>' + todayS.length + '</b><small>' + esc(L(DAY_TH[now.getDay()]) + ' ' + fmtDate(now)) + '</small></article>' +
         '<article data-go="done"><span class="l">เสร็จใน 7 วัน</span><b>' + doneWeekS.length + '</b><small>ปิดงานสัปดาห์นี้</small></article></div>';
       /* งานที่คนอื่นส่งมาให้เราตรวจ — ค้างที่เรา ไม่ใช่ค้างที่เขา ขึ้นก่อนเสมอ */
       var toReview = readOnly() ? [] : r[0].filter(function (t) {
@@ -2873,7 +2877,7 @@
       (pc ? '<p>ทุกงานที่บันทึกจากหน้านี้จะผูกกับ ' + campaignChip(pc.id) + ' ในปฏิทินการตลาดให้เอง</p>' : '') +
       '<p>พิมพ์ในตารางได้เลยเหมือน Excel · ก็อปจาก Excel มาวางทั้งก้อนก็ได้ · ' +
       'ช่องที่มี <b class="req-mark">*</b> ต้องกรอกให้ครบก่อนถึงจะบันทึกได้</p></div>' +
-      '<div class="top-r"><button type="button" class="btn-ghost" id="pasteToggle">วางจากแชต</button></div></div>' +
+      '<div class="top-r">' + I18N.seg('seg ui-lang') + '<button type="button" class="btn-ghost" id="pasteToggle">วางจากแชต</button></div></div>' +
 
       '<div class="sec" id="pasteBox" hidden><div class="sec-h"><h2>วางข้อความสั่งงานจากแชต</h2>' +
       '<span class="hint">ระบบจะอ่าน @ชื่อ เป็นคนรับงาน · วัน+เวลา เป็นกำหนดส่ง · เดาประเภทงานกับ KPI ให้ แล้วเทลงตารางให้ตรวจแก้</span></div>' +
@@ -4685,7 +4689,7 @@
       if (es === 'review' && canApprove(t)) {
         h += '<div class="sec reviewbox"><div class="sec-h"><h2>งานนี้ส่งมาให้คุณตรวจ</h2>' +
           '<p>' + esc(t.assignees.map(function (x) { return shortName(staffById(x)); }).join(', ')) +
-          ' ส่งเมื่อ ' + esc(fmtAgo(t.submittedAt || t.updatedAt)) + '</p></div>' +
+          ' ' + L('ส่งเมื่อ') + ' ' + esc(fmtAgo(t.submittedAt || t.updatedAt)) + '</p></div>' +
           '<div class="sec-b"><form id="reviewForm" style="display:grid;gap:10px">' +
           '<textarea class="textarea" name="note" data-rich rows="2" placeholder="ผ่านเลยก็ไม่ต้องพิมพ์ · ถ้าส่งกลับแก้ ต้องบอกว่าให้แก้อะไร"></textarea>' +
           '<div class="acts"><button type="submit" class="btn" data-pass="1">ตรวจผ่าน</button>' +
@@ -7300,8 +7304,40 @@
     back();
   }
 
+  /* ---------- โหมดอังกฤษของงานทั้งหมด: แปลข้อความบนจอทีละชิ้น ----------
+     หน้านี้สร้าง HTML จากหลายร้อยจุด เลยแปลตอนขึ้นจอแทนการห่อ L() ทุกจุด
+     · แปลเฉพาะข้อความที่ "ตรงตัว" กับคำในพจนานุกรม (หรือแบบมีตัวเลข) — ชื่องาน/รายละเอียดที่ทีมพิมพ์ไม่โดนแปล
+     · ไม่แตะช่องกรอก (input/textarea/contenteditable) และข้อความแบบ rich text ที่ทีมพิมพ์ */
+  var TR_SKIP = 'script,style,textarea,[contenteditable],.rich,.rvdetail';
+  function trNode(n) {
+    if (!I18N.on() || I18N.page !== 'tasks') return;
+    if (n.nodeType === 3) {
+      var p = n.parentElement;
+      if (p && !p.closest(TR_SKIP) && /[\u0E00-\u0E7F]/.test(n.nodeValue)) { var v = I18N.t(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+      return;
+    }
+    if (n.nodeType !== 1 || n.closest(TR_SKIP)) return;
+    var w = document.createTreeWalker(n, 4), x, list = [];
+    while ((x = w.nextNode())) list.push(x);
+    list.forEach(trNode);
+    [n].concat($$('[title],[placeholder],[aria-label]', n)).forEach(function (e) {
+      ['title', 'placeholder', 'aria-label'].forEach(function (a) {
+        var v = e.getAttribute(a);
+        if (v && /[\u0E00-\u0E7F]/.test(v)) e.setAttribute(a, I18N.t(v));
+      });
+    });
+  }
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(function (ms) {
+      if (!I18N.on() || I18N.page !== 'tasks') return;
+      ms.forEach(function (m) { if (m.type === 'characterData') trNode(m.target); else m.addedNodes.forEach(trNode); });
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
   function render() {
     S.route = parseRoute();
+    I18N.sync();
+    I18N.page = EN_ROUTES[S.route.name] || 'posts';
+    if (I18N.on() && I18N.page === 'tasks') setTimeout(function () { trNode(document.body); }, 0);
     popClose();
     /* บัญชีชั่วคราวรออนุมัติ — เห็นแค่ฟอร์มขอเข้าระบบ */
     if (S.me && S.me.pending) { renderSidebar(); renderHeaderUser(); return renderJoin(); }
