@@ -22,7 +22,7 @@ const thToday = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 
 function isoAdd(d, n) { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
 function arr(v) { if (Array.isArray(v)) return v; try { const x = JSON.parse(v || "[]"); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
 function obj(v) { if (v && typeof v === "object") return v; try { const x = JSON.parse(v || "null"); return x && typeof x === "object" ? x : null; } catch (e) { return null; } }
-const short = (name) => String(name || "").replace(/\s*\(.*\)\s*$/, "").trim() || String(name || "");
+const short = (name) => String(name || "").replace(/\(.*?\)/g, " ").trim().split(/\s+/)[0] || String(name || "");
 
 /* ---------- ทีม ---------- */
 /* คนในทีมผูกด้วย id ของระบบ · name = ชื่อสั้นที่โชว์ในปฏิทิน */

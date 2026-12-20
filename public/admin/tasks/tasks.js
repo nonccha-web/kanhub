@@ -7371,6 +7371,7 @@
       if ((S.route.name === 'me' || S.route.name === 'all') && firstOk && firstOk[1] !== '#/me') { location.hash = firstOk[1]; return; }
       return denyView('เมนูนี้');
     }
+    if (window.KAN_PAGESW) window.KAN_PAGESW.sync(S.route.name);   /* หน้าใหม่ | หน้าเดิม (ตารางโพสต์ · งานทั้งหมด) */
     switch (S.route.name) {
       case 'all': return renderAll();
       case 'new': return renderNew();
@@ -7413,7 +7414,7 @@
         }
         return global.KAN_BLAST.render(S.route);
       case 'inbox': return renderInbox();
-      case 'posts': return renderPosts();
+      case 'posts': return window.PD_NEW && window.KAN_PAGESW.mode('posts') === 'new' ? window.PD_NEW.render() : renderPosts();
       case 'people': return canSee('hr') ? renderPeople() : denyView('สมาชิกระบบ');
       case 'team': return S.me.role === 'owner' || S.me.sections ? renderTeam() : denyView('ทีม + สิทธิ์');
       /* งานของฉันรวมอยู่ในหน้างานทั้งหมดแล้ว (นนท์ 19 ก.ย. 69) — #/me = งานทั้งหมดที่กรองเป็นของฉัน */
