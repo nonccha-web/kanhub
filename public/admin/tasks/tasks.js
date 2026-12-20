@@ -7308,7 +7308,7 @@
      หน้านี้สร้าง HTML จากหลายร้อยจุด เลยแปลตอนขึ้นจอแทนการห่อ L() ทุกจุด
      · แปลเฉพาะข้อความที่ "ตรงตัว" กับคำในพจนานุกรม (หรือแบบมีตัวเลข) — ชื่องาน/รายละเอียดที่ทีมพิมพ์ไม่โดนแปล
      · ไม่แตะช่องกรอก (input/textarea/contenteditable) และข้อความแบบ rich text ที่ทีมพิมพ์ */
-  var TR_SKIP = 'script,style,textarea,[contenteditable],.rich,.rvdetail';
+  var TR_SKIP = 'script,style,textarea,[contenteditable],.rich,.rvdetail,#view.at,#atCard';
   function trNode(n) {
     if (!I18N.on() || I18N.page !== 'tasks') return;
     if (n.nodeType === 3) {
@@ -7373,7 +7373,7 @@
     }
     if (window.KAN_PAGESW) window.KAN_PAGESW.sync(S.route.name);   /* หน้าใหม่ | หน้าเดิม (ตารางโพสต์ · งานทั้งหมด) */
     switch (S.route.name) {
-      case 'all': return renderAll();
+      case 'all': return window.AT_NEW && window.KAN_PAGESW.mode('all') === 'new' && !Object.keys(S.route.query || {}).length ? window.AT_NEW.render() : renderAll();
       case 'new': return renderNew();
       case 'report': return renderReport();
       case 'signage': return renderSignage();
