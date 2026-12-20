@@ -109,6 +109,15 @@
   var DAY_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัส', 'ศุกร์', 'เสาร์'];
   var MON_TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
+  /* ---------- ภาษา ไทย/EN (เฉพาะหน้าตารางโพสต์ #/posts) ----------
+     L('ข้อความไทย') แปลเฉพาะตอนเปิดหน้าตารางโพสต์ หน้าอื่นในแอปนี้ยังเป็นไทยเสมอ · ตารางคำแปลอยู่ ../assets/i18n.js
+     ค่าคงที่ระดับไฟล์ (POST_KIND ฯลฯ) ต้องเก็บเป็นไทยไว้ แล้วห่อ L() ตอนแสดง เพราะตอนโหลดไฟล์ยังไม่รู้ว่าอยู่หน้าไหน */
+  var I18N = global.KAN_I18N;
+  I18N.page = 'posts';
+  I18N.scope = function () { return !!(S.me && S.route && S.route.name === 'posts'); };
+  function L(s) { return I18N.t(s); }
+  function yr2(d) { return I18N.on() ? String(d.getFullYear()) : String(d.getFullYear() + 543).slice(-2); }
+
   /* ---------- utils ---------- */
   function esc(s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -221,7 +230,7 @@
     var c = campaignById(id);
     if (!c) return '';
     var col = (/^#[0-9a-fA-F]{6}$/.test(c.color || '') ? c.color : CAMP_COLOR[c.kind]) || '#8B8A84';
-    var title = esc((CAMP_KIND[c.kind] || '') + ' · เปิดในปฏิทินการตลาด');
+    var title = esc(L(CAMP_KIND[c.kind] || '') + L(' · เปิดในปฏิทินการตลาด'));
     if (plain) {
       return '<span class="cchip" data-cc="' + esc(c.id) + '" title="' + title + '" style="--cc:' + col + '">' +
         '<i></i>' + esc(c.name) + '</span>';
@@ -289,7 +298,7 @@
   function daysOver(t) { var d = dueOf(t); return d ? Math.max(1, Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000)) : 0; }
   function fmtTime(d) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function fmtDate(d, withYear) {
-    return d.getDate() + ' ' + MON_TH[d.getMonth()] + (withYear ? ' ' + String(d.getFullYear() + 543).slice(-2) : '');
+    return d.getDate() + ' ' + L(MON_TH[d.getMonth()]) + (withYear ? ' ' + yr2(d) : '');
   }
   function fmtDue(t) {
     if (t.repeat === 'daily') return 'ทุกวัน ' + (t.dueAt ? fmtTime(new Date(t.dueAt)) : '');
@@ -336,14 +345,14 @@
     host.className = 'modal okmodal';
     host.innerHTML = '<div class="modal-box okbox">' +
       '<div class="okmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 6 6L20 6"/></svg></div>' +
-      '<h2>' + esc(opt.title || 'บันทึกแล้ว') + '</h2>' +
+      '<h2>' + esc(opt.title || L('บันทึกแล้ว')) + '</h2>' +
       (opt.lines && opt.lines.length
         ? '<ul class="oklist">' + opt.lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'
         : '') +
       (opt.note ? '<p class="oknote">' + esc(opt.note) + '</p>' : '') +
       '<div class="okacts">' +
       (opt.link ? '<a class="btn-ghost" href="' + esc(opt.link.href) + '" data-ok-close>' + esc(opt.link.label) + '</a>' : '') +
-      '<button type="button" class="btn" data-ok-close autofocus>ตกลง</button></div></div>';
+      L('<button type="button" class="btn" data-ok-close autofocus>ตกลง</button></div></div>');
     document.body.appendChild(host);
     var close = function () {
       host.remove();
@@ -370,7 +379,7 @@
      ค้างไว้ 8 วิ ให้ทันกด · กดแล้วเรียก undo() ที่ส่งมา */
   function toastUndo(msg, undo) {
     var el = $('#toast');
-    el.innerHTML = esc(msg) + ' <button type="button" class="tundo">เลิกทำ</button>';
+    el.innerHTML = esc(msg) + L(' <button type="button" class="tundo">เลิกทำ</button>');
     el.className = 'toast';
     el.hidden = false;
     clearTimeout(toastTimer);
@@ -574,7 +583,7 @@
     return fetch(API + path, opt).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (r.status === 401) { S.me = null; renderLogin(); throw new Error(j.error || 'กรุณาเข้าสู่ระบบ'); }
-        if (!r.ok) { var er = new Error(j.error || ('ผิดพลาด ' + r.status)); er.data = j; throw er; }
+        if (!r.ok) { var er = new Error(L(j.error) || (L('ผิดพลาด ') + r.status)); er.data = j; throw er; }
         return j;
       });
     });
@@ -5059,7 +5068,7 @@
   }
   function pageName(id) {
     var p = (S.pages || []).filter(function (x) { return x.id === id; })[0];
-    return p ? p.name : (id || '—');
+    return p ? L(p.name) : (id || '—');
   }
   function loadPages() {
     if (S.pages) return Promise.resolve(S.pages);
@@ -5067,6 +5076,7 @@
   }
 
   function renderPosts() {
+    I18N.sync();   /* เผื่อเพิ่งสลับภาษาจากหน้าบันทึกงานในแท็บเดียวกัน */
     var q = S.route.query || {};
     if (q.range) P.range = q.range;
     if (q.page) P.page = q.page;
@@ -5125,18 +5135,18 @@
       var view = $('#view');
       view.className = 'page';
       var m = curMonth();
-      var monthLabel = MON_TH[m.getMonth()] + ' ' + String(m.getFullYear() + 543).slice(-2);
-      var label = P.view === 'cal' ? monthLabel : { today: 'วันนี้', week: 'สัปดาห์นี้', month: 'เดือนนี้', all: 'ทั้งหมด' }[P.range];
-      var h = '<div class="top"><div><span class="kicker">ตารางโพสต์' + (P.page ? ' · ' + esc(pageName(P.page)) : '') + '</span>' +
-        '<h1>คอนเทนต์ ' + esc(label) + '</h1>' +
-        '<p>เขียวคือโพสต์แล้ว แดงคือเลยวันแล้วยังไม่โพสต์ เหลืองคือโพสต์แล้วแต่ยังไม่มีลิงก์ — กดวันในปฏิทินเพื่อดูและอัปเดตโพสต์ของวันนั้น</p></div>' +
-        '<div class="top-r">' + (readOnly() ? '<span class="pill">ดูอย่างเดียว</span>' : '<button type="button" class="btn" id="newPost">+ เพิ่มโพสต์</button>') + '</div></div>';
+      var monthLabel = L(MON_TH[m.getMonth()]) + ' ' + yr2(m);
+      var label = P.view === 'cal' ? monthLabel : { today: L('วันนี้'), week: L('สัปดาห์นี้'), month: L('เดือนนี้'), all: L('ทั้งหมด') }[P.range];
+      var h = L('<div class="top"><div><span class="kicker">ตารางโพสต์') + (P.page ? ' · ' + esc(pageName(P.page)) : '') + '</span>' +
+        L('<h1>คอนเทนต์ ') + esc(label) + '</h1>' +
+        L('<p>เขียวคือโพสต์แล้ว แดงคือเลยวันแล้วยังไม่โพสต์ เหลืองคือโพสต์แล้วแต่ยังไม่มีลิงก์ — กดวันในปฏิทินเพื่อดูและอัปเดตโพสต์ของวันนั้น</p></div>') +
+        '<div class="top-r">' + I18N.seg('seg ui-lang') + (readOnly() ? L('<span class="pill">ดูอย่างเดียว</span>') : L('<button type="button" class="btn" id="newPost">+ เพิ่มโพสต์</button>')) + '</div></div>';
 
       h += '<div class="cards">' +
-        '<article class="hot"><span class="l">โพสต์ในช่วงนี้</span><b>' + posts.length + '</b><small>' + esc(d[0] ? d[0] + ' → ' + d[1] : 'ทุกวัน') + '</small></article>' +
-        '<article' + (left.length ? ' class="warn"' : '') + ' data-p="left"><span class="l">ยังไม่ได้โพสต์</span><b>' + left.length + '</b><small>กดเพื่อดูเฉพาะที่ค้าง</small></article>' +
-        '<article' + (noLink.length ? ' class="bad"' : '') + ' data-p="nolink"><span class="l">โพสต์แล้วแต่ไม่มีลิงก์</span><b>' + noLink.length + '</b><small>ตรวจไม่ได้ว่าขึ้นจริง</small></article>' +
-        '<article data-p="done"><span class="l">โพสต์แล้ว</span><b>' + done.length + '</b><small>' + (skip.length ? skip.length + ' รายการไม่ได้ตั้งโพสต์' : 'ครบตามแผน') + '</small></article></div>';
+        L('<article class="hot"><span class="l">โพสต์ในช่วงนี้</span><b>') + posts.length + '</b><small>' + esc(d[0] ? d[0] + ' → ' + d[1] : L('ทุกวัน')) + '</small></article>' +
+        '<article' + (left.length ? ' class="warn"' : '') + L(' data-p="left"><span class="l">ยังไม่ได้โพสต์</span><b>') + left.length + L('</b><small>กดเพื่อดูเฉพาะที่ค้าง</small></article>') +
+        '<article' + (noLink.length ? ' class="bad"' : '') + L(' data-p="nolink"><span class="l">โพสต์แล้วแต่ไม่มีลิงก์</span><b>') + noLink.length + L('</b><small>ตรวจไม่ได้ว่าขึ้นจริง</small></article>') +
+        L('<article data-p="done"><span class="l">โพสต์แล้ว</span><b>') + done.length + '</b><small>' + (skip.length ? skip.length + L(' รายการไม่ได้ตั้งโพสต์') : L('ครบตามแผน')) + '</small></article></div>';
       if (!P.campaign) h += '<div id="wkTargets"></div>';
 
       var seg = function (name, opts, obj) {
@@ -5144,18 +5154,18 @@
           return '<button type="button" class="' + (obj[name] === o[0] ? 'on' : '') + '" data-p="' + name + '" data-v="' + o[0] + '">' + esc(o[1]) + '</button>';
         }).join('') + '</div>';
       };
-      h += '<div class="tbar">' + seg('view', [['cal', 'ปฏิทิน'], ['list', 'รายการ']], P) +
+      h += '<div class="tbar">' + seg('view', [['cal', L('ปฏิทิน')], ['list', L('รายการ')]], P) +
         (P.view === 'cal'
-          ? '<div class="mnav"><button type="button" data-mon="-1" aria-label="เดือนก่อน">‹</button>' +
+          ? L('<div class="mnav"><button type="button" data-mon="-1" aria-label="เดือนก่อน">‹</button>') +
             '<b>' + esc(monthLabel) + '</b>' +
-            '<button type="button" data-mon="1" aria-label="เดือนถัดไป">›</button>' +
-            '<button type="button" class="btn-text" data-mon="0">เดือนนี้</button></div>'
-          : seg('range', [['today', 'วันนี้'], ['week', 'สัปดาห์นี้'], ['month', 'เดือนนี้'], ['all', 'ทั้งหมด']], P)) +
+            L('<button type="button" data-mon="1" aria-label="เดือนถัดไป">›</button>') +
+            L('<button type="button" class="btn-text" data-mon="0">เดือนนี้</button></div>')
+          : seg('range', [['today', L('วันนี้')], ['week', L('สัปดาห์นี้')], ['month', L('เดือนนี้')], ['all', L('ทั้งหมด')]], P)) +
         (P.status ? '<button type="button" class="fchip" data-p="status" data-v="">' +
-          ({ left: 'ยังไม่ได้โพสต์', nolink: 'ไม่มีลิงก์', done: 'โพสต์แล้ว' }[P.status] || '') + ' <span>✕</span></button>' : '') +
-        (P.campaign ? '<button type="button" class="fchip" data-p="campaign" data-v="">ปฏิทิน: ' +
+          ({ left: L('ยังไม่ได้โพสต์'), nolink: L('ไม่มีลิงก์'), done: L('โพสต์แล้ว') }[P.status] || '') + ' <span>✕</span></button>' : '') +
+        (P.campaign ? L('<button type="button" class="fchip" data-p="campaign" data-v="">ปฏิทิน: ') +
           esc((campaignById(P.campaign) || { name: P.campaign }).name) + ' <span>✕</span></button>' : '') +
-        '<span class="tbar-n">' + shown.length + ' โพสต์</span></div>';
+        '<span class="tbar-n">' + shown.length + L(' โพสต์</span></div>');
 
       /* แท็บเพจรายสาขา — ตัวเลขบนแท็บคือ "ยังไม่ได้โพสต์" ของเพจนั้นในช่วงที่เลือก */
       var statOf = function (list) {
@@ -5164,11 +5174,11 @@
                  nolink: dn.filter(function (x) { return !x.url; }).length };
       };
       h += '<div class="ptabs"><button type="button" class="ptab' + (!P.page ? ' on' : '') + '" data-p="page" data-v="">' +
-        'ทุกเพจ<i>' + all.length + '</i></button>' +
+        L('ทุกเพจ<i>') + all.length + '</i></button>' +
         (S.pages || []).map(function (pg) {
           var st = statOf(all.filter(function (x) { return x.pageId === pg.id; }));
           return '<button type="button" class="ptab' + (P.page === pg.id ? ' on' : '') + (st.left ? ' has' : '') +
-            '" data-p="page" data-v="' + esc(pg.id) + '">' + esc(pg.name) +
+            '" data-p="page" data-v="' + esc(pg.id) + '">' + esc(L(pg.name)) +
             '<i' + (st.left ? ' class="warn"' : '') + '>' + (st.left || st.n) + '</i></button>';
         }).join('') + '</div>';
 
@@ -5179,7 +5189,7 @@
             ? gaugeHtml(posts, pageName(P.page))
             : (S.pages || []).map(function (pg) {
                 var l = all.filter(function (x) { return x.pageId === pg.id; });
-                return l.length ? gaugeHtml(l, pg.name) : '';
+                return l.length ? gaugeHtml(l, L(pg.name)) : '';
               }).join('')) + '</div>';
       }
 
@@ -5189,29 +5199,29 @@
           var dayItems = shown.filter(function (x) { return x.date === P.day; });
           var dd = new Date(P.day + 'T00:00:00');
           h += '<div class="group"><div class="group-h' + (sameDay(dd, new Date()) ? ' late' : '') + '"><h3>' +
-            esc(DAY_TH[dd.getDay()] + ' ' + fmtDate(dd, true)) + '</h3><span>' + dayItems.length + '</span>' +
-            '<span class="gsel" role="checkbox" tabindex="0" data-pgsel title="เลือกทั้งวัน"></span>' +
-            '<button type="button" class="btn-text" style="margin-left:auto" data-day="">ดูทั้งเดือน</button></div>' +
+            esc(L(DAY_TH[dd.getDay()]) + ' ' + fmtDate(dd, true)) + '</h3><span>' + dayItems.length + '</span>' +
+            L('<span class="gsel" role="checkbox" tabindex="0" data-pgsel title="เลือกทั้งวัน"></span>') +
+            L('<button type="button" class="btn-text" style="margin-left:auto" data-day="">ดูทั้งเดือน</button></div>') +
             (dayItems.length
               ? '<div class="tlist">' + dayItems.map(postRow).join('') + '</div>'
-              : '<div class="sec"><div class="empty">วันนี้ไม่มีโพสต์ในแผน</div></div>') + '</div>';
+              : L('<div class="sec"><div class="empty">วันนี้ไม่มีโพสต์ในแผน</div></div>')) + '</div>';
         }
       }
 
       /* ดูรวมทุกเพจ = ต้องรู้ว่าสาขาไหนตามหลัง ตารางสรุปตอบตรงนั้น */
       if (P.view === 'list' && !P.page && all.length) {
-        h += '<div class="sec"><div class="sec-h"><h2>แยกตามเพจ</h2><p>กดชื่อเพจเพื่อดูเฉพาะเพจนั้น</p></div>' +
-          '<div class="sec-b tight" style="overflow-x:auto"><table class="table"><thead><tr><th>เพจ</th>' +
-          '<th class="num">ทั้งหมด</th><th class="num">โพสต์แล้ว</th><th class="num">ยังไม่ได้โพสต์</th><th class="num">ไม่มีลิงก์</th></tr></thead><tbody>' +
+        h += L('<div class="sec"><div class="sec-h"><h2>แยกตามเพจ</h2><p>กดชื่อเพจเพื่อดูเฉพาะเพจนั้น</p></div>') +
+          L('<div class="sec-b tight" style="overflow-x:auto"><table class="table"><thead><tr><th>เพจ</th>') +
+          L('<th class="num">ทั้งหมด</th><th class="num">โพสต์แล้ว</th><th class="num">ยังไม่ได้โพสต์</th><th class="num">ไม่มีลิงก์</th></tr></thead><tbody>') +
           (S.pages || []).map(function (pg) {
             var st = statOf(all.filter(function (x) { return x.pageId === pg.id; }));
             if (!st.n) return '';
-            return '<tr class="prow" data-p="page" data-v="' + esc(pg.id) + '"><td><b>' + esc(pg.name) + '</b></td>' +
+            return '<tr class="prow" data-p="page" data-v="' + esc(pg.id) + '"><td><b>' + esc(L(pg.name)) + '</b></td>' +
               '<td class="num">' + st.n + '</td><td class="num">' + st.done + '</td>' +
               '<td class="num"' + (st.left ? ' style="color:var(--k-warn);font-weight:600"' : '') + '>' + st.left + '</td>' +
               '<td class="num"' + (st.nolink ? ' style="color:var(--k-bad);font-weight:600"' : '') + '>' + st.nolink + '</td></tr>';
           }).join('') +
-          '<tr class="total"><td>รวม</td><td class="num">' + all.length + '</td>' +
+          L('<tr class="total"><td>รวม</td><td class="num">') + all.length + '</td>' +
           '<td class="num">' + statOf(all).done + '</td><td class="num">' + statOf(all).left + '</td>' +
           '<td class="num">' + statOf(all).nolink + '</td></tr></tbody></table></div></div>';
       }
@@ -5222,11 +5232,11 @@
         /* ตารางว่างทั้งใบ + เป็นหัวหน้า = เสนอให้ดึงไฟล์เดิมของพิซซ่าเข้ามาให้เลย
            (ยิงจากเบราว์เซอร์ของหัวหน้า เพราะ API ต้องใช้สิทธิ์เจ้าของ) */
         var emptyAll = !posts.length && !P.page && P.range === 'all' && !P.status;
-        h += '<div class="sec"><div class="empty"><b>ไม่มีโพสต์ในช่วงนี้</b>' +
-          (P.range === 'today' ? 'วันนี้ยังไม่มีแผนโพสต์ หรือพิซซ่ายังไม่ได้กรอก' : 'ลองเปลี่ยนช่วงเวลาหรือเพจ') +
+        h += L('<div class="sec"><div class="empty"><b>ไม่มีโพสต์ในช่วงนี้</b>') +
+          (P.range === 'today' ? L('วันนี้ยังไม่มีแผนโพสต์ หรือพิซซ่ายังไม่ได้กรอก') : L('ลองเปลี่ยนช่วงเวลาหรือเพจ')) +
           (S.me.role === 'owner'
-            ? '<div style="margin-top:18px"><button type="button" class="btn" id="seedPosts">นำเข้าตารางโพสต์เดิม 469 แถว</button>' +
-              '<p class="hint" style="margin-top:10px">จากไฟล์ ตารางโพสต์.xlsx ของพิซซ่า (ก.ค.–ก.ย. 69) · กดซ้ำได้ ข้อมูลไม่ซ้ำเพราะใช้รหัสแถวเดิม</p></div>'
+            ? L('<div style="margin-top:18px"><button type="button" class="btn" id="seedPosts">นำเข้าตารางโพสต์เดิม 469 แถว</button>') +
+              L('<p class="hint" style="margin-top:10px">จากไฟล์ ตารางโพสต์.xlsx ของพิซซ่า (ก.ค.–ก.ย. 69) · กดซ้ำได้ ข้อมูลไม่ซ้ำเพราะใช้รหัสแถวเดิม</p></div>')
             : '') + '</div></div>';
       } else {
         var byDate = {};
@@ -5235,14 +5245,14 @@
           var dd = new Date(dt + 'T00:00:00');
           var isToday = sameDay(dd, new Date());
           h += '<div class="group"><div class="group-h' + (isToday ? ' late' : '') + '"><h3>' +
-            (isToday ? 'วันนี้ · ' : '') + esc(DAY_TH[dd.getDay()] + ' ' + fmtDate(dd, true)) + '</h3><span>' + byDate[dt].length + '</span>' +
-            '<span class="gsel" role="checkbox" tabindex="0" data-pgsel title="เลือกทั้งวัน"></span></div>' +
+            (isToday ? L('วันนี้ · ') : '') + esc(L(DAY_TH[dd.getDay()]) + ' ' + fmtDate(dd, true)) + '</h3><span>' + byDate[dt].length + '</span>' +
+            L('<span class="gsel" role="checkbox" tabindex="0" data-pgsel title="เลือกทั้งวัน"></span></div>') +
             '<div class="tlist">' + byDate[dt].map(postRow).join('') + '</div></div>';
         });
       }
       /* ประวัติการแก้ + ปุ่มล้างโพสต์เปล่า อยู่ใต้ปฏิทินเลย
          (นนท์: ต้องเห็นและลบของที่ค้างได้จากหน้าหลัก ไม่ต้องเปิดหน้าต่างเพิ่มโพสต์ก่อน) */
-      h += '<div class="sheet-log page-log" id="postLog"><div class="lg-empty">กำลังอ่านประวัติ…</div></div>';
+      h += L('<div class="sheet-log page-log" id="postLog"><div class="lg-empty">กำลังอ่านประวัติ…</div></div>');
 
       view.innerHTML = h;
       syncPsel();
@@ -5251,7 +5261,7 @@
       $('#newPost').addEventListener('click', function () { openPostSheet(); });
 
       renderSheetLog($('#postLog'), {
-        editLabel: 'แก้โพสต์',
+        editLabel: L('แก้โพสต์'),
         onEdit: function (pid) { openPostFormById(pid); },
         afterDelete: function () { renderPosts(); return true; },
       });
@@ -5272,7 +5282,7 @@
   function thaiShort(iso) {
     var d = new Date(iso + 'T00:00:00');
     if (isNaN(d.getTime())) return iso || '';
-    return d.getDate() + ' ' + MON_TH[d.getMonth()] + ' ' + String(d.getFullYear() + 543).slice(-2);
+    return d.getDate() + ' ' + L(MON_TH[d.getMonth()]) + ' ' + yr2(d);
   }
   function addDaysIso(iso, n) {
     var d = new Date(iso + 'T00:00:00');
@@ -5284,7 +5294,7 @@
   }
   function postColumns() {
     return [
-      { key: 'date', label: 'วันที่', width: 106, type: 'date',
+      { key: 'date', label: L('วันที่'), width: 106, type: 'date',
         text: function (r) { return r.date ? thaiShort(r.date) : ''; },
         edit: function (r) { return r.date ? thaiShort(r.date) : ''; },
         iso: function (r) { return r.date || ''; },
@@ -5299,71 +5309,71 @@
         fill: function (src, step) { return src.date ? addDaysIso(src.date, step) : ''; },
         sortKey: function (r) { return r.date || '9999-99-99'; } },
 
-      { key: 'time', label: 'เวลา', width: 78,
+      { key: 'time', label: L('เวลา'), width: 78,
         parse: function (s) { s = String(s).trim(); return s ? (parsePasteTime(s) || null) : ''; },
         sortKey: function (r) { return r.time || '99'; } },
 
-      { key: 'pageId', label: 'เพจ', width: 132, type: 'pick',
-        options: function () { return (S.pages || []).map(function (p) { return { v: p.id, label: p.name }; }); },
+      { key: 'pageId', label: L('เพจ'), width: 132, type: 'pick',
+        options: function () { return (S.pages || []).map(function (p) { return { v: p.id, label: L(p.name) }; }); },
         text: function (r) { return r.pageId ? pageName(r.pageId) : ''; },
         parse: function (s) { s = String(s).trim(); return s ? (pageIdByText(s) || null) : ''; } },
 
-      { key: 'kind', label: 'ชนิด', width: 92, type: 'pick',
+      { key: 'kind', label: L('ชนิด'), width: 92, type: 'pick',
         options: function () {
-          return Object.keys(POST_KIND).map(function (k) { return { v: k, label: POST_KIND[k] }; });
+          return Object.keys(POST_KIND).map(function (k) { return { v: k, label: L(POST_KIND[k]) }; });
         },
-        text: function (r) { return POST_KIND[r.kind] || ''; },
+        text: function (r) { return L(POST_KIND[r.kind] || ''); },
         parse: function (s) {
           s = String(s).trim();
           if (!s) return 'content';
           var hit = null;
-          Object.keys(POST_KIND).forEach(function (k) { if (k === s || POST_KIND[k] === s) hit = k; });
+          Object.keys(POST_KIND).forEach(function (k) { if (k === s || POST_KIND[k] === s || I18N.en(POST_KIND[k]) === s) hit = k; });
           return hit || parsePasteKind(s, '');
         } },
 
-      { key: 'channels', label: 'ช่องทาง', width: 152, type: 'multi',
+      { key: 'channels', label: L('ช่องทาง'), width: 152, type: 'multi',
         options: function () { return CHAN_ALL.map(function (c) { return { v: c, label: c }; }); },
         get: function (r) { return r.channels || []; },
         text: function (r) { return (r.channels || []).join(', '); },
         parse: function (s) { return parsePasteChannels(s); },
-        filterValues: function (r) { return (r.channels || []).length ? r.channels : ['(ว่าง)']; } },
+        filterValues: function (r) { return (r.channels || []).length ? r.channels : [L('(ว่าง)')]; } },
 
-      { key: 'topic', label: 'หัวข้อ / เนื้อหา', width: 330,
+      { key: 'topic', label: L('หัวข้อ / เนื้อหา'), width: 330,
         parse: function (s) { return String(s).trim(); } },
 
       /* ผูกกับปฏิทินการตลาด — ให้ปฏิทินเป็นจุดเริ่มต้น โพสต์ทุกอันรู้ว่าทำให้รายการไหน */
-      { key: 'campaignId', label: 'ปฏิทินการตลาด', width: 170, type: 'pick',
+      { key: 'campaignId', label: L('ปฏิทินการตลาด'), width: 170, type: 'pick',
         options: function () {
-          return [{ v: '', label: '— ไม่ผูก —' }].concat((S.campaigns || []).map(function (c) { return { v: c.id, label: c.name }; }));
+          return [{ v: '', label: L('— ไม่ผูก —') }].concat((S.campaigns || []).map(function (c) { return { v: c.id, label: c.name }; }));
         },
         text: function (r) { var c = campaignById(r.campaignId); return c ? c.name : ''; },
         parse: function (s) {
           s = String(s).trim().toLowerCase();
-          if (!s || s.indexOf('ไม่ผูก') === 0) return '';
+          if (!s || s.indexOf('ไม่ผูก') === 0 || /^—? ?not linked/.test(s)) return '';
           var hit = (S.campaigns || []).filter(function (c) { return c.name.toLowerCase() === s; })[0] ||
                     (S.campaigns || []).filter(function (c) { return c.name.toLowerCase().indexOf(s) !== -1; })[0];
           return hit ? hit.id : null;
         },
-        filterValues: function (r) { var c = campaignById(r.campaignId); return [c ? c.name : '(ไม่ผูก)']; } },
+        filterValues: function (r) { var c = campaignById(r.campaignId); return [c ? c.name : L('(ไม่ผูก)')]; } },
 
-      { key: 'status', label: 'สถานะ', width: 108, type: 'pick',
+      { key: 'status', label: L('สถานะ'), width: 108, type: 'pick',
         options: function () {
-          return Object.keys(POST_STATUS_TH).map(function (k) { return { v: k, label: POST_STATUS_TH[k] }; });
+          return Object.keys(POST_STATUS_TH).map(function (k) { return { v: k, label: L(POST_STATUS_TH[k]) }; });
         },
-        text: function (r) { return POST_STATUS_TH[r.status] || POST_STATUS_TH.plan; },
+        text: function (r) { return L(POST_STATUS_TH[r.status] || POST_STATUS_TH.plan); },
         parse: function (s) {
           s = String(s).trim();
           if (!s) return 'plan';
           var hit = null;
-          Object.keys(POST_STATUS_TH).forEach(function (k) { if (k === s || POST_STATUS_TH[k] === s) hit = k; });
+          Object.keys(POST_STATUS_TH).forEach(function (k) { if (k === s || POST_STATUS_TH[k] === s || I18N.en(POST_STATUS_TH[k]) === s) hit = k; });
           return hit || parsePasteStatus(s, '');
         } },
 
       /* ใส่ลิงก์ = นับว่าโพสต์แล้ว (เซิร์ฟเวอร์ก็คิดแบบนี้) — affects บอก grid ให้เก็บสถานะไว้ใน undo ด้วย */
-      { key: 'url', label: 'ลิงก์โพสต์', width: 186, affects: ['status'],
+      { key: 'url', label: L('ลิงก์โพสต์'), width: 186, affects: ['status'],
         html: function (r) {
           return r.url
-            ? '<a class="xl-link" href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(r.url) + ' — Cmd/Ctrl+คลิกเพื่อเปิด">' + esc(shortUrl(r.url)) + '</a>'
+            ? '<a class="xl-link" href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(r.url) + L(' — Cmd/Ctrl+คลิกเพื่อเปิด">') + esc(shortUrl(r.url)) + '</a>'
             : '<span class="xl-v"></span>';
         },
         text: function (r) { return r.url || ''; },
@@ -5375,7 +5385,7 @@
         },
         after: function (r, v) { if (v) r.status = 'done'; } },
 
-      { key: 'note', label: 'หมายเหตุ', width: 150,
+      { key: 'note', label: L('หมายเหตุ'), width: 150,
         parse: function (s) { return String(s).trim(); } },
     ];
   }
@@ -5403,7 +5413,7 @@
       if (!row || gridSnap(row) === row._saved) return;
       var k = gridKey(row);
       G.pending[k] = row;
-      gridMark(row, 'saving', 'กำลังบันทึก…');
+      gridMark(row, 'saving', L('กำลังบันทึก…'));
       clearTimeout(G.timers[k]);
       G.timers[k] = setTimeout(function () { gridSave(row); }, 700);
     });
@@ -5425,13 +5435,13 @@
     }
     if (!row.date) {                       /* ยังไม่มีวันที่ = ยังไม่ใช่โพสต์ ไม่บันทึก */
       delete G.pending[k];
-      gridMark(row, row.id ? 'err' : '', row.id ? 'ต้องมีวันที่' : 'ใส่วันที่ก่อนถึงจะบันทึก');
+      gridMark(row, row.id ? 'err' : '', row.id ? L('ต้องมีวันที่') : L('ใส่วันที่ก่อนถึงจะบันทึก'));
       gridStatus();
       return;
     }
     if (!String(row.topic || '').trim() && !row.url) {   /* ไม่มีหัวข้อและไม่มีลิงก์ = ไม่รับเข้าระบบ จะได้ไม่มีแถวเปล่าค้าง */
       delete G.pending[k];
-      gridMark(row, row.id ? 'err' : '', row.id ? 'ต้องมีหัวข้อ' : 'ใส่หัวข้อก่อนถึงจะบันทึก');
+      gridMark(row, row.id ? 'err' : '', row.id ? L('ต้องมีหัวข้อ') : L('ใส่หัวข้อก่อนถึงจะบันทึก'));
       gridStatus();
       return;
     }
@@ -5455,16 +5465,16 @@
       delete G.timers[k];
       if (row.url) row.status = 'done';
       G.lastOk = new Date();
-      gridMark(row, 'ok', 'บันทึกแล้ว');
+      gridMark(row, 'ok', L('บันทึกแล้ว'));
       if (G.onSaved) { clearTimeout(G.logTimer); G.logTimer = setTimeout(G.onSaved, 900); }
       if (gridSnap(row) !== snap) gridSchedule([row]);      /* พิมพ์ต่อระหว่างกำลังบันทึก */
       gridStatus();
     }).catch(function (e) {
       row._busy = 0;
-      var msg = (e && e.message) || 'บันทึกไม่สำเร็จ';
+      var msg = (e && e.message) || L('บันทึกไม่สำเร็จ');
       var offline = !navigator.onLine || /failed to fetch|networkerror|load failed/i.test(msg);
       if (offline) {                                        /* เน็ตหลุด: คิวไว้ ลองใหม่เอง ห้ามให้ข้อมูลหาย */
-        gridMark(row, 'saving', 'ยังไม่มีเน็ต — จะบันทึกให้เองเมื่อกลับมา');
+        gridMark(row, 'saving', L('ยังไม่มีเน็ต — จะบันทึกให้เองเมื่อกลับมา'));
         G.timers[k] = setTimeout(function () { gridSave(row); }, 5000);
       } else {
         delete G.pending[k];
@@ -5484,7 +5494,7 @@
       row.id = null; row._saved = undefined; row._st = ''; row._msg = '';
       if (!id) return;
       api('/posts/' + id, 'DELETE').catch(function (e) {
-        toast('ลบไม่สำเร็จ: ' + e.message, true);
+        toast(L('ลบไม่สำเร็จ: ') + e.message, true);
       });
     });
     gridStatus();
@@ -5494,10 +5504,10 @@
     var n = Object.keys(G.pending).length;
     var bad = 0;
     G.grid.rows.forEach(function (r) { if (r._st === 'err') bad++; });
-    if (n) G.grid.setSaveText('<i class="xl-dot saving"></i>กำลังบันทึก ' + n + ' แถว', 'saving');
-    else if (bad) G.grid.setSaveText('<i class="xl-dot err"></i>บันทึกไม่สำเร็จ ' + bad + ' แถว', 'err');
-    else if (G.lastOk) G.grid.setSaveText('<i class="xl-dot ok"></i>บันทึกแล้ว ' + fmtTime(new Date(G.lastOk)), 'ok');
-    else G.grid.setSaveText('<i class="xl-dot"></i>พิมพ์ได้เลย ระบบบันทึกให้เอง', '');
+    if (n) G.grid.setSaveText(L('<i class="xl-dot saving"></i>กำลังบันทึก ') + n + L(' แถว'), 'saving');
+    else if (bad) G.grid.setSaveText(L('<i class="xl-dot err"></i>บันทึกไม่สำเร็จ ') + bad + L(' แถว'), 'err');
+    else if (G.lastOk) G.grid.setSaveText(L('<i class="xl-dot ok"></i>บันทึกแล้ว ') + fmtTime(new Date(G.lastOk)), 'ok');
+    else G.grid.setSaveText(L('<i class="xl-dot"></i>พิมพ์ได้เลย ระบบบันทึกให้เอง'), '');
   }
   global.addEventListener('online', function () {
     Object.keys(G.pending).forEach(function (k) { gridSave(G.pending[k]); });
@@ -5535,7 +5545,7 @@
       },
       tone: function (r) { return (!postRowBlank(r) && r.date) ? postTone(r) : ''; },
       canDelete: function () { return isTaskAdmin(); },
-      confirmDelete: function (n) { return confirm('ลบ ' + n + ' แถวออกจากตารางโพสต์? ย้อนกลับไม่ได้'); },
+      confirmDelete: function (n) { return confirm(L('ลบ ') + n + L(' แถวออกจากตารางโพสต์? ย้อนกลับไม่ได้')); },
       onChange: gridSchedule,
       onRemove: gridRemove,
       onToast: function (m) { toast(m); },
@@ -5573,7 +5583,7 @@
     list.forEach(function (x) { (byDay[x.date] = byDay[x.date] || []).push(x); });
 
     var h = '<div class="cal"><div class="calhead">' +
-      ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map(function (d) { return '<span>' + d + '</span>'; }).join('') + '</div><div class="calgrid">';
+      [L('จ'), L('อ'), L('พ'), L('พฤ'), L('ศ'), L('ส'), L('อา')].map(function (d) { return '<span>' + d + '</span>'; }).join('') + '</div><div class="calgrid">';
     for (var i = 0; i < start; i++) h += '<div class="celloff"></div>';
     for (var day = 1; day <= last.getDate(); day++) {
       var dt = ymd(new Date(y, mo, day));
@@ -5626,29 +5636,29 @@
         var missing = dueSoFar.filter(function (x) { return !(x.status === 'done' || x.url); });
         var vids = mine.filter(isVideoPost), vidsDone = vids.filter(function (x) { return x.status === 'done' || x.url; });
         var tone, note;
-        if (target && mine.length < target) { tone = 'bad'; note = 'แผนขาด ' + (target - mine.length); }
-        else if (past && target && posted.length < target) { tone = 'bad'; note = 'โพสต์ขาด ' + (target - posted.length); }
-        else if (missing.length) { tone = 'warn'; note = 'ค้าง ' + missing.length + ' โพสต์ที่ถึงวันแล้ว'; }
-        else if (past || (target && posted.length >= target)) { tone = 'ok'; note = 'ครบ'; }
-        else { tone = ''; note = 'ตามแผน'; }
-        return '<tr class="wt-' + tone + '"><td>' + esc(pg.name) + '</td>' +
+        if (target && mine.length < target) { tone = 'bad'; note = L('แผนขาด ') + (target - mine.length); }
+        else if (past && target && posted.length < target) { tone = 'bad'; note = L('โพสต์ขาด ') + (target - posted.length); }
+        else if (missing.length) { tone = 'warn'; note = L('ค้าง ') + missing.length + L(' โพสต์ที่ถึงวันแล้ว'); }
+        else if (past || (target && posted.length >= target)) { tone = 'ok'; note = L('ครบ'); }
+        else { tone = ''; note = L('ตามแผน'); }
+        return '<tr class="wt-' + tone + '"><td>' + esc(L(pg.name)) + '</td>' +
           '<td class="n">' + (WT.edit ? '<input class="input wt-in" type="number" min="0" max="200" data-wt="' + esc(pg.id) + '" value="' + target + '">' : (target || '—')) + '</td>' +
           '<td class="n">' + mine.length + '</td>' +
           '<td class="n"><b>' + posted.length + '</b></td>' +
           '<td class="n">' + vidsDone.length + ' / ' + vids.length + '</td>' +
           '<td><span class="wt-note">' + esc(note) + '</span></td></tr>';
       }).join('');
-      var lbl = WT.off === 0 ? 'สัปดาห์นี้' : (WT.off === -1 ? 'สัปดาห์ที่แล้ว' : (WT.off === 1 ? 'สัปดาห์หน้า' : ''));
-      host.innerHTML = '<div class="sec wt"><div class="sec-h"><h2>เป้าโพสต์ต่อสัปดาห์</h2>' +
-        '<div class="mnav"><button type="button" data-wt-nav="-1" aria-label="สัปดาห์ก่อน">‹</button><b>' +
+      var lbl = WT.off === 0 ? L('สัปดาห์นี้') : (WT.off === -1 ? L('สัปดาห์ที่แล้ว') : (WT.off === 1 ? L('สัปดาห์หน้า') : ''));
+      host.innerHTML = L('<div class="sec wt"><div class="sec-h"><h2>เป้าโพสต์ต่อสัปดาห์</h2>') +
+        L('<div class="mnav"><button type="button" data-wt-nav="-1" aria-label="สัปดาห์ก่อน">‹</button><b>') +
         esc((lbl ? lbl + ' · ' : '') + fmtDate(w[0], true) + ' – ' + fmtDate(w[1], true)) + '</b>' +
-        '<button type="button" data-wt-nav="1" aria-label="สัปดาห์ถัดไป">›</button>' +
-        (WT.off ? '<button type="button" class="btn-text" data-wt-nav="0">สัปดาห์นี้</button>' : '') + '</div>' +
-        (owner ? (WT.edit ? '<button type="button" class="btn sm" data-wt-save>บันทึกเป้า</button>' : '<button type="button" class="btn-ghost sm" data-wt-edit>แก้เป้า</button>') : '') +
-        '</div><div class="sec-b tight" style="overflow-x:auto"><table class="rpt"><thead><tr><th>เพจ</th><th class="n">เป้า</th><th class="n">วางแผน</th><th class="n">โพสต์แล้ว</th><th class="n">วิดีโอ โพสต์/แผน</th><th>สถานะ</th></tr></thead><tbody>' +
+        L('<button type="button" data-wt-nav="1" aria-label="สัปดาห์ถัดไป">›</button>') +
+        (WT.off ? L('<button type="button" class="btn-text" data-wt-nav="0">สัปดาห์นี้</button>') : '') + '</div>' +
+        (owner ? (WT.edit ? L('<button type="button" class="btn sm" data-wt-save>บันทึกเป้า</button>') : L('<button type="button" class="btn-ghost sm" data-wt-edit>แก้เป้า</button>')) : '') +
+        L('</div><div class="sec-b tight" style="overflow-x:auto"><table class="rpt"><thead><tr><th>เพจ</th><th class="n">เป้า</th><th class="n">วางแผน</th><th class="n">โพสต์แล้ว</th><th class="n">วิดีโอ โพสต์/แผน</th><th>สถานะ</th></tr></thead><tbody>') +
         rows + '</tbody></table>' +
-        '<p class="wt-foot">' + (cur ? 'สัปดาห์ยังไม่จบ "ค้าง" นับเฉพาะโพสต์ที่ถึงวันแล้ว · ' : '') +
-        'วิดีโอนับจากช่อง TikTok หรือคำว่า คลิป / vdo / live ในหัวข้อ · IG ของ Kan Fashion (เป้า 12/สัปดาห์) ยังไม่อยู่ในตารางนี้</p></div></div>';
+        '<p class="wt-foot">' + (cur ? L('สัปดาห์ยังไม่จบ "ค้าง" นับเฉพาะโพสต์ที่ถึงวันแล้ว · ') : '') +
+        L('วิดีโอนับจากช่อง TikTok หรือคำว่า คลิป / vdo / live ในหัวข้อ · IG ของ Kan Fashion (เป้า 12/สัปดาห์) ยังไม่อยู่ในตารางนี้</p></div></div>');
     }).catch(function (e) { host.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
   }
   document.addEventListener('click', function (ev) {
@@ -5661,7 +5671,7 @@
     b.disabled = true;
     api('/posts/targets', 'PUT', { targets: t }).then(function (j) {
       WT.targets = j.targets; WT.edit = false; renderWeekTargets();
-      okDialog({ title: 'บันทึกเป้าโพสต์แล้ว', lines: (S.pages || []).map(function (pg) { return pg.name + ': ' + (j.targets[pg.id] || 0) + ' โพสต์/สัปดาห์'; }) });
+      okDialog({ title: L('บันทึกเป้าโพสต์แล้ว'), lines: (S.pages || []).map(function (pg) { return L(pg.name) + ': ' + (j.targets[pg.id] || 0) + L(' โพสต์/สัปดาห์'); }) });
     }).catch(function (e) { b.disabled = false; toast(e.message, true); });
   });
 
@@ -5678,10 +5688,10 @@
       '<span class="gpct">' + pct + '%</span></div>' +
       '<div class="gbar">' + seg(ok, 'ok') + seg(nolink, 'nolink') + seg(miss, 'miss') + seg(plan, 'plan') + '</div>' +
       '<div class="gleg">' +
-      '<span class="ok">โพสต์แล้ว ' + ok + '</span>' +
-      (nolink ? '<span class="nolink">ไม่มีลิงก์ ' + nolink + '</span>' : '') +
-      (miss ? '<span class="miss">ยังไม่โพสต์ ' + miss + '</span>' : '') +
-      (plan ? '<span class="plan">รอถึงวัน ' + plan + '</span>' : '') +
+      L('<span class="ok">โพสต์แล้ว ') + ok + '</span>' +
+      (nolink ? L('<span class="nolink">ไม่มีลิงก์ ') + nolink + '</span>' : '') +
+      (miss ? L('<span class="miss">ยังไม่โพสต์ ') + miss + '</span>' : '') +
+      (plan ? L('<span class="plan">รอถึงวัน ') + plan + '</span>' : '') +
       '</div></div>';
   }
 
@@ -5691,19 +5701,19 @@
     var sel = !!PSEL[x.id];
     /* ช่องติ๊กเลือกหน้าแถว (เลือกหลายโพสต์แล้วสั่งทีเดียว — นนท์ 20 ก.ย. 69: บางอัน auto มา อยากลบเป็นชุด)
        ปุ่มกลมตัวเดิมยังใช้ติ๊ก "โพสต์แล้ว" เหมือนเดิม */
-    return '<div class="postrow ' + esc(st) + ' t-' + tone + (sel ? ' selected' : '') + '" data-post="' + esc(x.id) + '" title="' + esc(TONE_TH[tone]) + '">' +
-      '<span class="psel' + (sel ? ' on' : '') + '" role="checkbox" tabindex="0" aria-checked="' + (sel ? 'true' : 'false') + '" data-psel="' + esc(x.id) + '" title="เลือกโพสต์นี้ (Shift = เลือกเป็นช่วง)"></span>' +
-      '<button type="button" class="subcheck tone-' + tone + '" data-post-toggle="' + esc(x.id) + '" aria-label="ติ๊กว่าโพสต์แล้ว">' + mark + '</button>' +
-      '<button type="button" class="ptime" data-post-edit="' + esc(x.id) + '" title="กดเพื่อแก้เวลา">' + esc(x.time || 'ใส่เวลา') + '</button>' +
-      '<span class="pmain"><span class="pt">' + esc(x.topic || '(ยังไม่ใส่หัวข้อ)') + '</span>' +
-      '<span class="pm"><span class="pill ' + (x.kind === 'live' ? 'blocked' : (x.kind === 'promo' ? 'repeat' : 'todo')) + '">' + esc(POST_KIND[x.kind] || x.kind) + '</span>' +
+    return '<div class="postrow ' + esc(st) + ' t-' + tone + (sel ? ' selected' : '') + '" data-post="' + esc(x.id) + '" title="' + esc(L(TONE_TH[tone])) + '">' +
+      '<span class="psel' + (sel ? ' on' : '') + '" role="checkbox" tabindex="0" aria-checked="' + (sel ? 'true' : 'false') + '" data-psel="' + esc(x.id) + L('" title="เลือกโพสต์นี้ (Shift = เลือกเป็นช่วง)"></span>') +
+      '<button type="button" class="subcheck tone-' + tone + '" data-post-toggle="' + esc(x.id) + L('" aria-label="ติ๊กว่าโพสต์แล้ว">') + mark + '</button>' +
+      '<button type="button" class="ptime" data-post-edit="' + esc(x.id) + L('" title="กดเพื่อแก้เวลา">') + esc(x.time || L('ใส่เวลา')) + '</button>' +
+      '<span class="pmain"><span class="pt">' + esc(x.topic || L('(ยังไม่ใส่หัวข้อ)')) + '</span>' +
+      '<span class="pm"><span class="pill ' + (x.kind === 'live' ? 'blocked' : (x.kind === 'promo' ? 'repeat' : 'todo')) + '">' + esc(L(POST_KIND[x.kind] || x.kind)) + '</span>' +
       '<span>' + esc(pageName(x.pageId)) + '</span>' + campaignChip(x.campaignId) +
       (x.channels || []).map(function (c) { return '<span class="ch">' + esc(c) + '</span>'; }).join('') +
       (x.note ? '<span class="pnote" title="' + esc(x.note) + '">' + esc(x.note.slice(0, 40)) + '</span>' : '') + '</span></span>' +
       (x.url
-        ? '<a class="plink" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">เปิดโพสต์ ↗</a>'
-        : '<input class="input purl" data-post-url="' + esc(x.id) + '" placeholder="วางลิงก์โพสต์" autocomplete="off">') +
-      '<button type="button" class="btn-text pedit" data-post-edit="' + esc(x.id) + '">แก้</button></div>';
+        ? '<a class="plink" href="' + esc(x.url) + L('" target="_blank" rel="noopener noreferrer">เปิดโพสต์ ↗</a>')
+        : '<input class="input purl" data-post-url="' + esc(x.id) + L('" placeholder="วางลิงก์โพสต์" autocomplete="off">')) +
+      '<button type="button" class="btn-text pedit" data-post-edit="' + esc(x.id) + L('">แก้</button></div>');
   }
 
   /* ---------- ประวัติการแก้ตารางโพสต์ (ใต้ตารางในหน้าต่างเพิ่มโพสต์) ----------
@@ -5749,13 +5759,13 @@
     if (!ids.length) { if (bar) bar.remove(); document.body.classList.remove('has-bulk'); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'pbulk'; bar.className = 'bulkbar'; bar.setAttribute('role', 'toolbar'); document.body.appendChild(bar); }
     document.body.classList.add('has-bulk');
-    bar.innerHTML = '<span class="bn"><b>' + ids.length + '</b> โพสต์ที่เลือก</span>' +
-      '<button type="button" class="btn sm" data-pb="done">โพสต์แล้ว</button>' +
-      '<button type="button" class="btn-ghost sm" data-pb="plan">ยังไม่โพสต์</button>' +
-      '<button type="button" class="btn-ghost sm" data-pb="skip">ไม่โพสต์</button>' +
-      '<button type="button" class="btn-ghost sm" data-pb="move">ย้ายวัน</button>' +
-      '<button type="button" class="btn-ghost sm danger" data-pb="del">ลบ</button>' +
-      '<button type="button" class="bx" data-pb="clear" title="ยกเลิกการเลือก" aria-label="ยกเลิกการเลือก">✕</button>';
+    bar.innerHTML = '<span class="bn"><b>' + ids.length + L('</b> โพสต์ที่เลือก</span>') +
+      L('<button type="button" class="btn sm" data-pb="done">โพสต์แล้ว</button>') +
+      L('<button type="button" class="btn-ghost sm" data-pb="plan">ยังไม่โพสต์</button>') +
+      '<button type="button" class="btn-ghost sm" data-pb="skip">' + L('ไม่โพสต์~do') + '</button>' +
+      L('<button type="button" class="btn-ghost sm" data-pb="move">ย้ายวัน</button>') +
+      L('<button type="button" class="btn-ghost sm danger" data-pb="del">ลบ</button>') +
+      L('<button type="button" class="bx" data-pb="clear" title="ยกเลิกการเลือก" aria-label="ยกเลิกการเลือก">✕</button>');
   }
   function pbulkRun(fn, label) {
     var ids = pselIds();
@@ -5772,23 +5782,23 @@
     }
     return next().then(function () {
       PSEL = {};
-      toast(label + ' ' + okN + ' โพสต์' + (errs.length ? ' · ไม่สำเร็จ ' + errs.length + ' (' + errs[0] + ')' : ''), !!errs.length && !okN);
+      toast(label + ' ' + okN + L(' โพสต์') + (errs.length ? L(' · ไม่สำเร็จ ') + errs.length + ' (' + errs[0] + ')' : ''), !!errs.length && !okN);
       renderPosts();
     });
   }
   function pbulkClick(k) {
     if (k === 'clear') { PSEL = {}; paintPsel(); return; }
     if (k === 'del') {
-      if (!confirm('ลบ ' + pselIds().length + ' โพสต์ที่เลือกออกจากตาราง? ย้อนได้ที่หน้าประวัติการแก้ไข')) return;
-      return pbulkRun(function (id) { return api('/posts/' + id, 'DELETE'); }, 'ลบแล้ว');
+      if (!confirm(L('ลบ ') + pselIds().length + L(' โพสต์ที่เลือกออกจากตาราง? ย้อนได้ที่หน้าประวัติการแก้ไข'))) return;
+      return pbulkRun(function (id) { return api('/posts/' + id, 'DELETE'); }, L('ลบแล้ว'));
     }
     if (k === 'move') {
-      var d = prompt('ย้ายโพสต์ที่เลือกไปวันไหน (รูปแบบ ปปปป-ดด-วว)', P.day || todayIso());
+      var d = prompt(L('ย้ายโพสต์ที่เลือกไปวันไหน (รูปแบบ ปปปป-ดด-วว)'), P.day || todayIso());
       if (!d) return;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('รูปแบบวันไม่ถูกต้อง', true); return; }
-      return pbulkRun(function (id) { return api('/posts/' + id, 'PUT', { date: d }); }, 'ย้ายไป ' + thaiShort(d) + ' แล้ว');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast(L('รูปแบบวันไม่ถูกต้อง'), true); return; }
+      return pbulkRun(function (id) { return api('/posts/' + id, 'PUT', { date: d }); }, L('ย้ายไป ') + thaiShort(d) + L(' แล้ว'));
     }
-    var th = { done: 'ทำเป็นโพสต์แล้ว', plan: 'ทำเป็นยังไม่โพสต์', skip: 'ทำเป็นไม่โพสต์' }[k];
+    var th = { done: L('ทำเป็นโพสต์แล้ว'), plan: L('ทำเป็นยังไม่โพสต์'), skip: L('ทำเป็นไม่โพสต์') }[k];
     return pbulkRun(function (id) { return api('/posts/' + id, 'PUT', { status: k }); }, th);
   }
 
@@ -5796,12 +5806,12 @@
   var LOG_FIELD_TH = { date: 'วันที่', time: 'เวลา', pageId: 'เพจ', kind: 'ชนิด', channels: 'ช่องทาง',
                        topic: 'หัวข้อ', status: 'สถานะ', url: 'ลิงก์', note: 'หมายเหตุ' };
   function logValue(field, v) {
-    if (!v) return '(ว่าง)';
+    if (!v) return L('(ว่าง)');
     if (field === 'date') return thaiShort(v);
     if (field === 'pageId') return pageName(v);
-    if (field === 'kind') return POST_KIND[v] || v;
-    if (field === 'status') return POST_STATUS_TH[v] || v;
-    if (field === 'channels') { try { return (JSON.parse(v) || []).join(', ') || '(ว่าง)'; } catch (e) { return v; } }
+    if (field === 'kind') return L(POST_KIND[v] || v);
+    if (field === 'status') return L(POST_STATUS_TH[v] || v);
+    if (field === 'channels') { try { return (JSON.parse(v) || []).join(', ') || L('(ว่าง)'); } catch (e) { return v; } }
     return String(v).length > 26 ? String(v).slice(0, 26) + '…' : String(v);
   }
   function logRowHtml(e, editLabel) {
@@ -5809,21 +5819,21 @@
     var d = new Date(e.createdAt);
     var when = sameDay(d, new Date()) ? fmtTime(d) : (fmtDate(d) + ' ' + fmtTime(d));
     var head = (e.date ? thaiShort(e.date) : '—') + (e.time ? ' ' + e.time : '') + ' · ' + esc(pageName(e.pageId));
-    var topic = e.topic ? esc(e.topic.slice(0, 46)) : '<i class="mut">(ยังไม่มีหัวข้อ)</i>';
+    var topic = e.topic ? esc(e.topic.slice(0, 46)) : L('<i class="mut">(ยังไม่มีหัวข้อ)</i>');
     var detail = e.changes && e.changes.length
       ? e.changes.map(function (c) {
-          return esc(LOG_FIELD_TH[c[0]] || c[0]) + ': ' + esc(logValue(c[0], c[1])) + ' → <b>' + esc(logValue(c[0], c[2])) + '</b>';
+          return esc(L(LOG_FIELD_TH[c[0]] || c[0])) + ': ' + esc(logValue(c[0], c[1])) + ' → <b>' + esc(logValue(c[0], c[2])) + '</b>';
         }).join(' · ')
       : '';
     return '<div class="lg-i ' + esc(e.action) + '">' +
       '<span class="lg-t">' + esc(when) + '</span>' +
       '<span class="lg-w">' + esc(who ? shortName(who) : '?') + '</span>' +
-      '<span class="lg-a">' + esc(LOG_ACT[e.action] || e.action) + '</span>' +
+      '<span class="lg-a">' + esc(L((LOG_ACT[e.action] || e.action) + (LOG_ACT[e.action] ? '~log' : ''))) + '</span>' +
       '<span class="lg-m"><b>' + topic + '</b><small>' + head + (detail ? ' · ' + detail : '') + '</small></span>' +
       '<span class="lg-b">' + (e.canEdit
-        ? '<button type="button" class="btn-ghost sm" data-log-edit="' + esc(e.postId) + '">' + esc(editLabel || 'แก้ในตาราง') + '</button>' +
-          '<button type="button" class="btn-ghost sm danger" data-log-del="' + esc(e.postId) + '">ลบโพสต์</button>'
-        : (e.alive ? '<span class="mut">ของคนอื่น</span>' : '<span class="mut">ลบไปแล้ว</span>')) + '</span></div>';
+        ? '<button type="button" class="btn-ghost sm" data-log-edit="' + esc(e.postId) + '">' + esc(editLabel || L('แก้ในตาราง')) + '</button>' +
+          '<button type="button" class="btn-ghost sm danger" data-log-del="' + esc(e.postId) + L('">ลบโพสต์</button>')
+        : (e.alive ? L('<span class="mut">ของคนอื่น</span>') : L('<span class="mut">ลบไปแล้ว</span>'))) + '</span></div>';
   }
   /* แผงเดียวใช้ได้สองที่: ในหน้าต่างเพิ่มโพสต์ และใต้ปฏิทินหน้าหลัก
      ต่างกันแค่ปุ่ม "แก้" — ในตารางเลื่อนไปที่แถวนั้น ส่วนหน้าหลักเปิดฟอร์มแก้ทีละอัน
@@ -5838,10 +5848,10 @@
         var op = host._logOpts || {}, b;
         if ((b = ev.target.closest('[data-log-del]'))) {
           var pid = b.getAttribute('data-log-del');
-          if (!confirm('ลบโพสต์นี้ออกจากตารางโพสต์?')) return;
+          if (!confirm(L('ลบโพสต์นี้ออกจากตารางโพสต์?'))) return;
           b.disabled = true;
           api('/posts/' + pid, 'DELETE').then(function () {
-            toast('ลบโพสต์แล้ว');
+            toast(L('ลบโพสต์แล้ว'));
             if (!(op.afterDelete && op.afterDelete(pid))) renderSheetLog(host);
           }).catch(function (e) { b.disabled = false; toast(e.message, true); });
           return;
@@ -5852,23 +5862,23 @@
     Promise.all([api('/posts/log?limit=40'), api('/posts/blank').catch(function () { return { count: 0 }; })])
       .then(function (r) {
         var list = r[0].log || [], nBlank = r[1].count || 0;
-        host.innerHTML = '<div class="lg-h"><h3>ประวัติการแก้ล่าสุด</h3>' +
-          '<span class="hint">กดดูได้ว่าใครแก้อะไรตอนไหน · ของที่ตัวเองเพิ่มไว้ลบเองได้</span>' +
-          (nBlank ? '<button type="button" class="btn-ghost sm danger" id="purgeBlank">ลบโพสต์ที่ไม่มีหัวข้อ (' + nBlank + ')</button>' : '') +
+        host.innerHTML = L('<div class="lg-h"><h3>ประวัติการแก้ล่าสุด</h3>') +
+          L('<span class="hint">กดดูได้ว่าใครแก้อะไรตอนไหน · ของที่ตัวเองเพิ่มไว้ลบเองได้</span>') +
+          (nBlank ? L('<button type="button" class="btn-ghost sm danger" id="purgeBlank">ลบโพสต์ที่ไม่มีหัวข้อ (') + nBlank + ')</button>' : '') +
           '</div>' +
           (list.length ? '<div class="lg-list">' + list.map(function (e) { return logRowHtml(e, o.editLabel); }).join('') + '</div>'
-                       : '<div class="lg-empty">ยังไม่มีการแก้ในตารางนี้</div>');
+                       : L('<div class="lg-empty">ยังไม่มีการแก้ในตารางนี้</div>'));
         var pb = $('#purgeBlank', host);
         if (pb) pb.addEventListener('click', function () {
-          if (!confirm('ลบโพสต์ที่ยังไม่มีหัวข้อทั้งหมด ' + nBlank + ' รายการ?')) return;
+          if (!confirm(L('ลบโพสต์ที่ยังไม่มีหัวข้อทั้งหมด ') + nBlank + L(' รายการ?'))) return;
           pb.disabled = true;
           api('/posts/blank', 'DELETE').then(function (j) {
-            toast('ลบโพสต์เปล่า ' + j.deleted + ' รายการแล้ว');
+            toast(L('ลบโพสต์เปล่า ') + j.deleted + L(' รายการแล้ว'));
             if (!(o.afterDelete && o.afterDelete(null))) renderSheetLog(host);
           }).catch(function (e) { pb.disabled = false; toast(e.message, true); });
         });
       })
-      .catch(function (e) { host.innerHTML = '<div class="lg-empty">อ่านประวัติไม่ได้: ' + esc(e.message) + '</div>'; });
+      .catch(function (e) { host.innerHTML = L('<div class="lg-empty">อ่านประวัติไม่ได้: ') + esc(e.message) + '</div>'; });
   }
 
   /* หน้าต่าง "เพิ่มโพสต์" = ตารางแบบ Excel กรอกทีเดียวหลายโพสต์
@@ -5879,18 +5889,18 @@
     host.className = 'modal';
     var today = o.date || P.day || ymd(new Date());
     var pageId = P.page || ((S.pages || [])[0] || {}).id || '';
-    host.innerHTML = '<div class="modal-box sheet"><div class="sec-h"><h2>เพิ่มโพสต์</h2>' +
-      '<p>พิมพ์ในตารางได้เลยเหมือน Excel · ก็อปจาก Excel มาวางก็ได้ · ระบบบันทึกให้เองทีละแถว</p>' +
-      '<button type="button" class="btn-text" data-close>ปิด</button></div>' +
-      '<div class="sheet-bar"><label class="label" for="sheetPage">ตารางนี้อัปเดตของเพจ</label>' +
+    host.innerHTML = L('<div class="modal-box sheet"><div class="sec-h"><h2>เพิ่มโพสต์</h2>') +
+      L('<p>พิมพ์ในตารางได้เลยเหมือน Excel · ก็อปจาก Excel มาวางก็ได้ · ระบบบันทึกให้เองทีละแถว</p>') +
+      L('<button type="button" class="btn-text" data-close>ปิด</button></div>') +
+      L('<div class="sheet-bar"><label class="label" for="sheetPage">ตารางนี้อัปเดตของเพจ</label>') +
       '<select class="select" id="sheetPage">' + (S.pages || []).map(function (pg) {
-        return '<option value="' + esc(pg.id) + '"' + (pg.id === pageId ? ' selected' : '') + '>' + esc(pg.name) + '</option>';
+        return '<option value="' + esc(pg.id) + '"' + (pg.id === pageId ? ' selected' : '') + '>' + esc(L(pg.name)) + '</option>';
       }).join('') + '</select>' +
-      '<span class="hint">ทุกแถวจะลงเพจนี้ · ถ้าแถวไหนต่างเพจ แก้ในคอลัมน์ “เพจ” ได้</span></div>' +
+      L('<span class="hint">ทุกแถวจะลงเพจนี้ · ถ้าแถวไหนต่างเพจ แก้ในคอลัมน์ “เพจ” ได้</span></div>') +
       '<div class="sec-b tight"><div id="sheetHost"></div></div>' +
-      '<div class="sheet-log" id="sheetLog"><div class="lg-empty">กำลังอ่านประวัติ…</div></div>' +
-      '<div class="sheet-foot"><span class="hint">คลุมทั้งแถวแล้วกด Delete = ลบแถว · Enter ลงแถวถัดไป · Tab ช่องถัดไป · Cmd/Ctrl+Z ย้อนกลับ</span>' +
-      '<button type="button" class="btn" data-close>เสร็จแล้ว</button></div></div>';
+      L('<div class="sheet-log" id="sheetLog"><div class="lg-empty">กำลังอ่านประวัติ…</div></div>') +
+      L('<div class="sheet-foot"><span class="hint">คลุมทั้งแถวแล้วกด Delete = ลบแถว · Enter ลงแถวถัดไป · Tab ช่องถัดไป · Cmd/Ctrl+Z ย้อนกลับ</span>') +
+      L('<button type="button" class="btn" data-close>เสร็จแล้ว</button></div></div>');
     document.body.appendChild(host);
     var close = function () {
       gridFlush();
@@ -5907,7 +5917,7 @@
     if (o.postId) {
       api('/posts?from=1900-01-01&to=2999-12-31').then(function (j) {
         var pst = (j.posts || []).filter(function (x) { return x.id === o.postId; })[0], g0 = G.grid;
-        if (!pst || !g0) { toast('ไม่พบโพสต์นี้แล้ว', true); return; }
+        if (!pst || !g0) { toast(L('ไม่พบโพสต์นี้แล้ว'), true); return; }
         pst._saved = gridSnap(pst);
         g0.rows.unshift(pst);
         g0.refresh(true);
@@ -5931,7 +5941,7 @@
                  campaignId: (last && last.campaignId) || o.campaignId || '' };
       };
       g.refresh(true);
-      if (moved.length) { gridSchedule(moved); toast('ย้าย ' + moved.length + ' แถวไปเพจ ' + pageName(pid) + ' แล้ว'); }
+      if (moved.length) { gridSchedule(moved); toast(L('ย้าย ') + moved.length + L(' แถวไปเพจ ') + pageName(pid) + L(' แล้ว~end')); }
     });
     var logHost = $('#sheetLog', host);
     renderSheetLog(logHost, {
@@ -5953,12 +5963,12 @@
         api('/posts?from=1900-01-01&to=2999-12-31').then(function (j) {
           var pst = (j.posts || []).filter(function (x) { return x.id === eid; })[0];
           b.disabled = false;
-          if (!pst) { toast('ไม่พบโพสต์นี้แล้ว', true); return; }
+          if (!pst) { toast(L('ไม่พบโพสต์นี้แล้ว'), true); return; }
           pst._saved = gridSnap(pst);
           g2.rows.unshift(pst);
           g2.refresh(true);
           selectSheetRow(g2, pst);
-          toast('ดึงโพสต์ขึ้นมาแก้ในตารางแล้ว (แถวบนสุด)');
+          toast(L('ดึงโพสต์ขึ้นมาแก้ในตารางแล้ว (แถวบนสุด)'));
         }).catch(function (e) { b.disabled = false; toast(e.message, true); });
       },
     });
@@ -6069,7 +6079,8 @@
     if (!s) return '';
     var hit = (S.pages || []).filter(function (pg) {
       var n = pg.name.toLowerCase();
-      return n === s || n.indexOf(s) !== -1 || s.indexOf(n) !== -1;
+      var e = I18N.en(pg.name).toLowerCase();   /* ชื่ออังกฤษที่ก็อปจากตารางโหมด EN */
+      return n === s || n.indexOf(s) !== -1 || s.indexOf(n) !== -1 || e === s || e.indexOf(s) !== -1;
     })[0];
     return hit ? hit.id : '';
   }
@@ -6180,8 +6191,8 @@
         note: g.note || '',
         raw: r
       };
-      if (!rec.date) rec.err = 'อ่านวันที่ไม่ได้';
-      else if (!rec.topic && !rec.time && !rec.channels.length) rec.err = 'แถวว่าง';
+      if (!rec.date) rec.err = L('อ่านวันที่ไม่ได้');
+      else if (!rec.topic && !rec.time && !rec.channels.length) rec.err = L('แถวว่าง');
       out.push(rec);
     });
     return out;
@@ -6192,9 +6203,9 @@
   function seedPosts(btn) {
     btn.disabled = true;
     var was = btn.textContent;
-    btn.textContent = 'กำลังนำเข้า…';
+    btn.textContent = L('กำลังนำเข้า…');
     fetch('posts-seed.json', { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error('อ่านไฟล์ตั้งต้นไม่ได้');
+      if (!r.ok) throw new Error(L('อ่านไฟล์ตั้งต้นไม่ได้'));
       return r.json();
     }).then(function (data) {
       return api('/pages', 'POST', { pages: data.pages }).then(function () {
@@ -6203,7 +6214,7 @@
         var n = 0;
         return chunks.reduce(function (chain, c, idx) {
           return chain.then(function () {
-            btn.textContent = 'กำลังนำเข้า ' + Math.round((idx / chunks.length) * 100) + '%';
+            btn.textContent = L('กำลังนำเข้า ') + Math.round((idx / chunks.length) * 100) + '%';
             return api('/posts', 'POST', { posts: c }).then(function (j) { n += (j.ids || []).length; });
           });
         }, Promise.resolve()).then(function () { return { n: n, pages: data.pages.length }; });
@@ -6211,9 +6222,9 @@
     }).then(function (r) {
       P.range = 'month';
       okDialog({
-        title: 'นำเข้าตารางโพสต์แล้ว',
-        lines: [r.n + ' โพสต์ · ' + r.pages + ' เพจ', 'ช่วง ก.ค. – ก.ย. 2569 จากไฟล์ของพิซซ่า'],
-        note: 'จากนี้พิซซ่ากรอกต่อในระบบได้เลย ไม่ต้องกลับไปแก้ในไฟล์',
+        title: L('นำเข้าตารางโพสต์แล้ว'),
+        lines: [r.n + L(' โพสต์ · ') + r.pages + L(' เพจ'), L('ช่วง ก.ค. – ก.ย. 2569 จากไฟล์ของพิซซ่า')],
+        note: L('จากนี้พิซซ่ากรอกต่อในระบบได้เลย ไม่ต้องกลับไปแก้ในไฟล์'),
         onClose: renderPosts,
       });
     }).catch(function (e) {
@@ -7785,7 +7796,7 @@
     if (!v || input.dataset.saving) return;
     input.dataset.saving = '1';
     api('/posts/' + pid, 'PUT', { url: v })
-      .then(function () { toast('บันทึกลิงก์แล้ว'); renderPosts(); })
+      .then(function () { toast(L('บันทึกลิงก์แล้ว')); renderPosts(); })
       .catch(function (e) { input.dataset.saving = ''; toast(e.message, true); });
   }
   document.addEventListener('change', function (ev) {
