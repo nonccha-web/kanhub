@@ -131,6 +131,7 @@
       { headers: { "content-type": "application/json" } }, options || {}));
     var data = null;
     try { data = await res.json(); } catch (e) {}
+    if (data && data.accTold && window.KAN_CALNEW) window.KAN_CALNEW.toldAt = Date.now();
     if (!res.ok) throw new Error((data && T(data.error)) || ("HTTP " + res.status));
     return data;
   }
@@ -139,6 +140,7 @@
   var STATUS = {};
   async function loadStatus() {
     try { var d = await api("/campaigns/status"); STATUS = d.status || {}; } catch (e) { STATUS = {}; }
+    await loadDayData();
   }
   function stOf(it) { return STATUS[it.id] || null; }
   /* ข้อความสั้นบนแถบ: "ป้าย ผลิต 3/6 · โพสต์ 2/5 · งาน 1/3" — ว่าง = ยังไม่มีงานผูก */
@@ -249,7 +251,7 @@
       render();
       /* วาดการ์ดใหม่ให้เห็นสถานะที่เพิ่งสร้าง */
       var anchor = document.querySelector('[data-open="' + it.id + '"]');
-      if (anchor) { pinned = false; showHover([it], anchor, null); pinned = true; }
+      if (anchor && !nu()) { pinned = false; showHover([it], anchor, null); pinned = true; }
     } catch (e) {
       btn.disabled = false; btn.textContent = T("สร้างไม่สำเร็จ — ลองใหม่");
       toast(T("สร้างไม่สำเร็จ: ") + e.message);
@@ -499,6 +501,7 @@
   function ofYear() {
     var y = String(year);
     return pool().filter(function (it) {
+      if (nu() && it.scope === "month") return false;   /* whole-month plans are gone in the new calendar */
       return it.start.slice(0, 4) === y || (it.end || it.start).slice(0, 4) === y;
     }).sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
   }
@@ -508,8 +511,713 @@
   }
   function byId(id) { return items.filter(function (x) { return x.id === id; })[0]; }
 
+  /* ================= ปฏิทินแบบใหม่ (ธ.ค. 69) =================
+     สลับ "แบบใหม่ | แบบเดิม" ได้จากแถบบนหน้า (จำในเครื่อง) · ข้อมูลทีม/มอบงาน/แจ้งเตือนฝ่ายบัญชี อยู่ที่ /api/t/cal/* (worker-cal.js) */
+  var NU = window.KAN_CALNEW = window.KAN_CALNEW || (function () {
+    var o = { toldAt: 0 };
+    try { o.mode = localStorage.getItem("kan-cal-layout") === "old" ? "old" : "new"; o.view = localStorage.getItem("kan-cal-view") || "week"; } catch (e) { o.mode = "new"; o.view = "week"; }
+    if (["day", "week", "month"].indexOf(o.view) === -1) o.view = "week";
+    o.setMode = function (m) { o.mode = m; try { localStorage.setItem("kan-cal-layout", m); } catch (e) {} };
+    o.setView = function (v) { o.view = v; try { localStorage.setItem("kan-cal-view", v); } catch (e) {} };
+    /* ข้อความต่อท้ายตอนบันทึก — เซิร์ฟเวอร์ตอบ accTold = แจ้งฝ่ายบัญชีแล้ว */
+    o.news = function () { if (Date.now() - o.toldAt > 8000) return ""; o.toldAt = 0; return EN ? "Accounting has been told" : "แจ้งฝ่ายบัญชีแล้ว"; };
+    return o;
+  })();
+  function nu() { return NU.mode !== "old"; }
+  function N(th, en) { return EN ? en : th; }
+  function nUnit(n, th, en) { return n + " " + (EN ? en + (n === 1 ? "" : "s") : th); }
+  var DAYDATA = { tasks: [], posts: [], pages: {} }, dayOpen = todayISO(), postsAll = false;
+  var fold = { filters: false, lists: false };
+  var PAGE_BRANCH = {}; Object.keys(PAGE_OF).forEach(function (b) { PAGE_BRANCH[PAGE_OF[b]] = b; });
+  var NOTES = [];
+  async function loadDayData() {
+    try {
+      var r = await Promise.all([api("/t/cal/work"), api("/t/posts"), api("/t/pages")]);
+      DAYDATA = { tasks: r[0].tasks || [], posts: r[1].posts || [], pages: {} };
+      if (r[0].team && r[0].team.people) TEAM = r[0].team;
+      NOTES = (r[0].notes || []).map(function (n) { return { id: n.id, at: n.at, name: n.name, text: EN ? n.en : n.th, lines: EN ? n.len : n.lth, taskId: n.taskId, read: n.read, byName: n.byName }; });
+      if (NU.noteCount) NU.noteCount(NOTES.filter(function (n) { return !n.read; }).length);
+      (r[2].pages || []).forEach(function (p) { DAYDATA.pages[p.id] = p.name; });
+    } catch (e) { /* the calendar still works without them */ }
+  }
+  function thaiDay(isoStr) { return isoStr ? new Date(new Date(isoStr).getTime() + 7 * 3600000).toISOString().slice(0, 10) : ""; }
+  function tasksOn(d) {
+    return DAYDATA.tasks.filter(function (t) { return thaiDay(t.dueAt) === d && (!view.branch || !t.branch || t.branch === view.branch); });
+  }
+  function postsOn(d) {
+    return DAYDATA.posts.filter(function (p) { return p.date === d && (!view.branch || PAGE_BRANCH[p.pageId] === view.branch); })
+      .sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+  }
+  function runOn(it, d) { return occ(it).filter(function (g) { return g[0] <= d && d <= g[1]; })[0]; }
+  /* closures, then events and new lots, then anything starting that day, then the ongoing ones */
+  function rankOn(it, d) {
+    var k = subOf(it).k, r = runOn(it, d), starts = r && r[0] === d;
+    if (k === "closed") return 0;
+    if (starts && it.kind !== "promo") return 1;
+    if (starts) return 2;
+    return it.kind !== "promo" ? 3 : 4;
+  }
+  function itemsOn(d) {
+    return pool().filter(function (it) { return !isMonthPlan(it) && covers(it, d); })
+      .sort(function (a, b) { return rankOn(a, d) - rankOn(b, d) || (a.name < b.name ? -1 : 1); });
+  }
+  function activeFilters() { return (view.kind ? 1 : 0) + (byFilter ? 1 : 0) + (colorMode === "creator" ? 1 : 0); }
+  function foldBtn(key, label, on) {
+    return '<button type="button" class="nu-fold' + (on ? " on" : "") + '" data-fold="' + key + '" aria-expanded="' + !!fold[key] + '">' + label +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>';
+  }
+  function nuClasses() {
+    var c = document.body.classList, cal = nu() && view.layout !== "grid" && view.mode === "month";
+    c.toggle("nu", nu());
+    c.toggle("nu-month", cal);
+    c.toggle("nu-grid", nu() && view.layout === "grid");
+    ["filters", "lists"].forEach(function (k) { c.toggle("nu-" + k, fold[k]); });
+  }
+  /* ---- Day / Week / Month, Monday first ---- */
+  var LONG_HOURS = 6;   /* items this long (shop hours, 10:00-19:00) sit in the top rows, not in the hour grid */
+  var HOUR_PX = 54, moreOpen = false, panelOpen = NU.view !== "week", wkKey = "", wkLeft = 0;
+  function mondayOf(d) { var x = parseISO(d); return addDays(x, -((x.getDay() + 6) % 7)); }
+  function mins(t) { var m = String(t || "").match(/(\d{1,2})[.:](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; }
+  function clock(m) { return Math.floor(m / 60) + "." + String(m % 60).padStart(2, "0"); }
+  function isTimed(it) {
+    var sc = it.schedule, a = sc && mins(sc.t1), b = sc && mins(sc.t2);
+    return a != null && a !== false && sc.t1 ? (b == null ? true : b - a < LONG_HOURS * 60) : false;
+  }
+  function wMark(d) {
+    var x = parseISO(d), n = x.getDate();
+    return [carryDays(x.getFullYear(), x.getMonth()) + 1, 10, 17, 24].indexOf(n) !== -1 ? '<em class="nu-w">' + wTag(d) + "</em>" : "";
+  }
+  function barRank(x) { return subOf(x.it).k === "closed" ? 0 : x.it.kind !== "promo" ? 1 : 2; }
+  /* rows of bars for a run of days; tasks come first (two per day at most until opened) */
+  function nuLanes(days, max, withTasks, hideTimed) {
+    var last = days.length - 1, lanes = [], hidden = days.map(function () { return 0; }), out = "", used = 0;
+    function put(c0, c1, html) {
+      for (var L = 0; L < max; L++) {
+        lanes[L] = lanes[L] || []; var free = true;
+        for (var k = c0; k <= c1; k++) if (lanes[L][k]) free = false;
+        if (free) { for (k = c0; k <= c1; k++) lanes[L][k] = 1; used = Math.max(used, L + 1); out += html("grid-column:" + (c0 + 1) + "/" + (c1 + 2) + ";grid-row:" + (L + 1)); return; }
+      }
+      for (var j = c0; j <= c1; j++) hidden[j]++;
+    }
+    if (withTasks) days.forEach(function (d, i) {
+      tasksOn(d).sort(function (p, q) { return (p.status === "done") - (q.status === "done"); }).forEach(function (t, n) {
+        if (n >= 2 && max < 50) { hidden[i]++; return; }
+        put(i, i, function (g) {
+          return '<button type="button" class="nu-task' + (t.status === "done" ? " done" : d < todayISO() ? " late" : "") + '" data-task="' + t.id + '" style="' + g + '" title="' + esc(t.title) + '"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/>' + (t.status === "done" ? '<path d="M5.4 8.2l1.8 1.8 3.4-3.8"/>' : "") + "</svg><span>" + esc(t.title) + "</span></button>";
+        });
+      });
+    });
+    var ev = [];
+    pool().filter(function (it) { return !isMonthPlan(it) && !(hideTimed && isTimed(it)); }).forEach(function (it) {
+      occ(it).forEach(function (g) { if (g[0] <= days[last] && g[1] >= days[0]) ev.push({ it: it, s: g[0], e: g[1] }); });
+    });
+    ev.sort(function (p, q) { return barRank(p) - barRank(q) || (p.s < q.s ? -1 : p.s > q.s ? 1 : 0); });
+    ev.forEach(function (x) {
+      var col = colorOf(x.it), past = x.e < todayISO();
+      put(x.s <= days[0] ? 0 : days.indexOf(x.s), x.e >= days[last] ? last : days.indexOf(x.e), function (g) {
+        return '<button type="button" class="nu-bar' + (past ? " past" : "") + '" data-open="' + x.it.id + '" title="' + esc(x.it.name) + '" style="' + g + ";background:" + tint(col, .2) + ";border-left-color:" + col + '"><span>' + esc(shortName(x.it.name)) + (x.e > days[last] ? "<em>" + N("ถึง ", "until ") + segText(x.e) + "</em>" : "") + "</span></button>";
+      });
+    });
+    return { html: out, hidden: hidden, rows: used };
+  }
+  function moreBtns(h, days, row) {
+    return h.map(function (n, i) { return n ? '<button type="button" class="nu-bmore" data-day="' + days[i] + '" style="grid-column:' + (i + 1) + ";grid-row:" + row + '">' + (EN ? n + "<b> more</b>" : "+" + n + "<b> รายการ</b>") + "</button>" : ""; }).join("");
+  }
+  /* blocks of the hour grid: short items, plus posts grouped by hour (one by one in the day view) */
+  function blocksOn(d, single) {
+    var out = [], t = todayISO(), groups = {};
+    itemsOn(d).filter(isTimed).forEach(function (it) {
+      var a = mins(it.schedule.t1), b = mins(it.schedule.t2) || a + 60;
+      out.push({ a: a, b: Math.max(b, a + 45), attr: 'data-open="' + it.id + '"', col: colorOf(it), h: esc(shortName(it.name)), s: clock(a) + " – " + clock(b), cls: "" });
+    });
+    postsOn(d).forEach(function (p, i) {
+      var a = mins(p.time); if (a == null) a = 600;
+      var k = single ? i : Math.floor(a / 60);
+      (groups[k] = groups[k] || { a: a, l: a, list: [] }).list.push(p); groups[k].l = a;
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k], one = g.list.length === 1, p = g.list[0];
+      var done = g.list.every(function (x) { return x.status === "done"; }), late = d < t && g.list.some(function (x) { return x.status === "plan"; });
+      out.push({ a: g.a, b: g.a + 50, attr: (one ? 'data-post="' + p.id : 'data-posts="' + g.list.map(function (x) { return x.id; }).join(",") + '" data-pday="' + d) + '"', col: late ? "#F54A45" : "#3370FF", cls: " post" + (done ? " done" : ""),
+        h: one ? esc(p.topic) : nUnit(g.list.length, "โพสต์", "post"), s: (g.l !== g.a ? clock(g.a) + "–" + clock(g.l) : clock(g.a)) + (one ? " · " + esc(dn(PAGE_BRANCH[p.pageId])) : "") });
+    });
+    out.sort(function (x, y) { return x.a - y.a || y.b - x.b; });
+    var clu = [], end = -1, flush = function () { var n = clu.reduce(function (m, x) { return Math.max(m, x.c + 1); }, 0); clu.forEach(function (x) { x.n = n; }); clu = []; };
+    out.forEach(function (x) {
+      if (x.a >= end && clu.length) flush();
+      for (x.c = 0; clu.some(function (y) { return y.c === x.c && y.b > x.a; }); x.c++);
+      clu.push(x); end = Math.max(clu.length === 1 ? 0 : end, x.b);
+    });
+    flush();
+    return out;
+  }
+  function nuTime(days) {
+    var t = todayISO(), one = days.length === 1, cols = days.map(function (d) { return blocksOn(d, one); });
+    var h0 = 9, h1 = 21;
+    cols.forEach(function (c) { c.forEach(function (x) { h0 = Math.min(h0, Math.floor(x.a / 60)); h1 = Math.max(h1, Math.ceil(x.b / 60)); }); });
+    var L = nuLanes(days, moreOpen ? 99 : 3, true, true), any = L.hidden.some(Boolean);
+    var hours = ""; for (var h = h0; h <= h1; h++) hours += '<span style="top:' + (h - h0) * HOUR_PX + 'px">' + (EN ? (h % 12 || 12) + (h < 12 ? " AM" : " PM") : h + ".00") + "</span>";
+    var nw = new Date(), nm = nw.getHours() * 60 + nw.getMinutes(), showNow = days.indexOf(t) !== -1 && nm >= h0 * 60 && nm <= h1 * 60, ny = (nm / 60 - h0) * HOUR_PX;
+    return '<div class="wk' + (one ? " one" : "") + '"><div class="wk-in" style="--n:' + days.length + '">' +
+      '<div class="wk-head"><div class="wk-g"></div>' + days.map(function (d) {
+        var x = parseISO(d);
+        return '<button type="button" class="wk-d' + (d === t ? " today" : d < t ? " past" : "") + (panelOpen && d === dayOpen ? " open" : "") + '" data-day="' + d + '"><span>' + DOW[x.getDay()] + wMark(d) + "</span><b>" + x.getDate() + "</b></button>";
+      }).join("") + "</div>" +
+      '<div class="wk-all"><div class="wk-g">' + (any || moreOpen ? '<button type="button" class="wk-x" data-wkmore="1" aria-expanded="' + moreOpen + '" aria-label="' + (moreOpen ? N("ย่อ", "Show fewer rows") : N("กางทั้งหมด", "Show all rows")) + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>' : "") + "</div>" +
+      '<div class="wk-area">' + days.map(function (d, i) { return '<div class="wk-bg' + (panelOpen && d === dayOpen ? " open" : "") + '" data-day="' + d + '" style="grid-column:' + (i + 1) + '"></div>'; }).join("") + '<div class="wk-lanes">' + L.html + moreBtns(L.hidden, days, L.rows + 1) + "</div></div></div>" +
+      '<div class="wk-body" style="height:' + ((h1 - h0) * HOUR_PX + 22) + "px;--h:" + HOUR_PX + 'px"><div class="wk-g wk-hours">' + hours + (showNow ? '<span class="now" style="top:' + ny + 'px">' + clock(nm) + "</span>" : "") + "</div>" +
+      '<div class="wk-cols">' + cols.map(function (c, i) {
+        return '<div class="wk-col' + (days[i] < t ? " past" : "") + (panelOpen && days[i] === dayOpen ? " open" : "") + '" data-day="' + days[i] + '">' + c.map(function (x) {
+          return '<button type="button" class="wk-b' + x.cls + '" ' + x.attr + ' style="top:' + ((x.a / 60 - h0) * HOUR_PX + 1) + "px;height:" + ((x.b - x.a) / 60 * HOUR_PX - 2) + "px;left:" + (x.c / x.n * 100) + "%;width:calc(" + (100 / x.n) + "% - 4px);--c:" + x.col + ";background-color:" + tint(x.col, .16) + '"><b>' + x.h + "</b><small>" + x.s + "</small></button>";
+        }).join("") + (showNow && days[i] === t ? '<i class="wk-dot" style="top:' + ny + 'px"></i>' : "") + "</div>";
+      }).join("") + (showNow ? '<i class="wk-now" style="top:' + ny + 'px"></i>' : "") + "</div></div></div></div>";
+  }
+  function nuMonth() {
+    var m = view.month, first = mondayOf(iso(year, m, 1)), end = iso(year, m, daysIn(year, m)), t = todayISO(), h = "";
+    for (var w = 0; isoOf(addDays(first, w * 7)) <= end; w++) {
+      var wk = []; for (var c = 0; c < 7; c++) wk.push(isoOf(addDays(first, w * 7 + c)));
+      var L = nuLanes(wk, 3, false, false);
+      h += '<div class="nu-week">' + wk.map(function (d) {
+        var x = parseISO(d), nt = tasksOn(d).filter(function (q) { return q.status !== "done"; }).length, open = panelOpen && d === dayOpen;
+        return '<div class="nu-cell' + (x.getMonth() === m ? "" : " out") + (d === t ? " today" : "") + (open ? " open" : "") + '" role="button" tabindex="0" data-day="' + d + '" aria-pressed="' + open + '" aria-label="' + x.getDate() + " " + MONTHS[x.getMonth()] + ", " + nUnit(itemsOn(d).length, "รายการ", "item") + ", " + nUnit(nt, "งาน", "task") + '"><div class="nu-top"><span class="nu-num">' + x.getDate() + "</span>" + wMark(d) + (nt ? '<span class="nu-nt">' + nUnit(nt, "งาน", "task") + "</span>" : "") + "</div></div>";
+      }).join("") + '<div class="nu-bars">' + L.html + moreBtns(L.hidden, wk, 4) + "</div></div>";
+    }
+    return '<div class="nu-cal bars"><div class="nu-dow">' + [1, 2, 3, 4, 5, 6, 0].map(function (i) { return "<div>" + DOW[i] + "</div>"; }).join("") + "</div>" + h + "</div>";
+  }
+  function nuDays() {
+    if (NU.view === "day") return [dayOpen];
+    var a = mondayOf(dayOpen), o = []; for (var i = 0; i < 7; i++) o.push(isoOf(addDays(a, i))); return o;
+  }
+  /* ---- Cards: one window in the middle of the screen; nothing scrolls. cards = the trail, last one shown ---- */
+  var cards = [], cardFrom = null;
+  function wide() { return window.innerWidth >= 1000; }
+  function pstate(p) { return p.status === "done" ? "ok" : p.status === "plan" && p.date < todayISO() ? "late" : ""; }
+  function pword(p) { return p.status === "done" ? N("ลงแล้ว", "Posted") : p.status === "skip" ? N("ข้าม", "Skipped") : pstate(p) ? N("เลยวัน", "Late") : N("วางแผน", "Planned"); }
+  function tlate(x) { return x.status !== "done" && thaiDay(x.dueAt) < todayISO(); }
+  /* the owners of an item are the people who have its tasks; tasks the system makes by itself do not count */
+  function handTasks(id) { return DAYDATA.tasks.filter(function (t) { return t.campaignId === id && !t.auto && t.kind !== "sys" && t.who; }); }
+  function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
+  function ownerHtml(it) {
+    var w = uniq(handTasks(it.id).map(function (t) { return t.who; }));
+    if (w.length) return esc(w.join(", "));
+    return it.owner ? esc(it.owner) + ' <small class="ow-no">' + N("ยังไม่มีงาน", "no task yet") + "</small>" : '<span class="ow-no">' + N("ยังไม่ได้มอบหมาย", "Nobody assigned") + "</span>";
+  }
+  function taskRow(x) {
+    var late = tlate(x), c = byId(x.campaignId);
+    var ic = x.status === "done" ? '<path d="M8 12.5l3 3 5-6"/>' : x.status === "doing" ? '<path d="M12 4a8 8 0 010 16z" fill="currentColor" stroke="none"/>' : "";
+    return '<button type="button" class="nu-row nu-trow' + (x.status === "done" ? " done" : "") + '" data-task="' + x.id + '"><svg class="nu-ti ts-' + x.status + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/>' + ic + '</svg><span class="nu-rt"><b>' + esc(x.title) + "</b><small>" + esc([x.who, x.hours ? hrs(x.hours) : "", c && shortName(c.name)].filter(Boolean).join(" · ")) + "</small></span>" +
+      '<span class="nu-st ts-' + x.status + '">' + TASK_STATUS_TH[x.status] + (late ? "<em>" + N("เลยกำหนด", "Late") + "</em>" : "") + "</span></button>";
+  }
+  function postRow(p, day) {
+    var c = byId(p.campaignId);
+    return '<button type="button" class="nu-row" data-post="' + p.id + '"><span class="nu-tm">' + (day === true ? segText(p.date) + "<br>" : "") + p.time + '</span><span class="nu-rt"><b>' + esc(p.topic) + "</b><small>" + esc([dn(PAGE_BRANCH[p.pageId]), p.channels.join(", ")].join(" · ")) +
+      (c ? '<br><span class="nu-link">' + N("ผูกกับ ", "Linked to ") + esc(shortName(c.name)) + "</span>" : "") + "</small></span>" +
+      '<span class="nu-st ' + pstate(p) + '">' + pword(p) + "</span></button>";
+  }
+  function cardWrap(col, tag, cls, title, when, body, link) {
+    return '<div class="cc-dt-bar" style="background:' + col + '"></div><div class="cc-dt-hd"><div class="cc-dt-tags">' + tag + '</div><button type="button" class="cc-icon cc-dt-x" data-dtclose="1" aria-label="' + N("ปิด", "Close") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' +
+      '<div class="cc-dt-body"><h2>' + title + '</h2><div class="cc-dt-when">' + when + "</div>" + body + "</div>" +
+      '<div class="cc-dt-ft">' + (link || "<span></span>") + '<button type="button" class="cc-btn primary" data-dtclose="1">' + N("ปิด", "Close") + "</button></div>";
+  }
+  function longDay(d) { var x = parseISO(d); return DOW_FULL[x.getDay()] + " " + x.getDate() + " " + MONTHS[x.getMonth()] + " " + be(x.getFullYear()); }
+  function linkRow(c) {
+    return c ? '<h3 class="nu-ch">' + N("รายการในปฏิทินที่ผูกไว้", "Linked calendar item") + '</h3><button type="button" class="nu-row" data-open="' + c.id + '"><i style="background:' + colorOf(c) + '"></i><span class="nu-rt"><b>' + esc(c.name) + "</b><small>" + fmtRange(c) + "</small></span></button>"
+      : '<p class="nu-none">' + N("ยังไม่ได้ผูกกับรายการในปฏิทิน", "Not linked to a calendar item") + "</p>";
+  }
+  function chipsOf(a) { return a && a.length ? a.map(function (v) { return '<span class="cc-tag">' + escD(v) + "</span>"; }).join(" ") : '<span class="cc-gmute">—</span>'; }
+  var TTYPE = { signage: N("ป้าย", "Signage"), content: N("คอนเทนต์", "Content"), other: N("งานทั่วไป", "General") };
+  var PTYPE = { promo: N("โปรโมชั่น", "Promotion"), content: N("คอนเทนต์", "Content"), video: N("วิดีโอ", "Video"), live: N("ไลฟ์", "Live") };
+  function cardHtml(c) {
+    var x, pill = function (t, k) { return '<span class="nu-pill ' + k + '">' + t + "</span>"; };
+    if (c.t === "item") {
+      x = byId(c.id); if (!x) return "";
+      var ps = DAYDATA.posts.filter(function (p) { return p.campaignId === c.id; }), ts = DAYDATA.tasks.filter(function (q) { return q.campaignId === c.id; });
+      return detailHtml(x).replace('</div><div class="cc-dt-ft">', (handTasks(x.id).length ? "" : '<button type="button" class="cc-btn ow-go" data-assign="' + x.id + '">+ ' + N("มอบหมายงาน", "Assign work") + "</button>") + (ts.length ? '<h3 class="nu-ch">' + N("งานที่ผูกไว้", "Linked tasks") + "</h3>" + ts.map(taskRow).join("") : "") + (ps.length ? '<h3 class="nu-ch">' + N("โพสต์ที่ผูกไว้", "Linked posts") + "</h3>" + ps.map(function (p) { return postRow(p, true); }).join("") : "") + '</div><div class="cc-dt-ft">');
+    }
+    if (c.t === "load") return loadCard(c);
+    if (c.t === "notes") return notesCard();
+    if (c.t === "times") return timesCard();
+    if (c.t === "task") {
+      x = DAYDATA.tasks.filter(function (q) { return q.id === c.id; })[0]; if (!x) return "";
+      var l = tlate(x);
+      return cardWrap("#FF8800", pill(N("งาน", "Task"), "") + pill(TASK_STATUS_TH[x.status], "ts-" + x.status) + (l ? pill(N("เลยกำหนด", "Late"), "late") : ""), "", esc(x.title), N("กำหนดส่ง ", "Due ") + longDay(thaiDay(x.dueAt)) + ", 18.00",
+        (x.detail ? '<div class="cc-dt-note">' + esc(x.detail) + "</div>" : "") + '<div class="cc-dt-facts">' + fact(N("ผู้รับผิดชอบ", "Person"), esc(x.who || "—")) + fact(N("สาขา", "Branch"), x.branch ? escD(x.branch) : N("ไม่ระบุ", "Not set")) + fact(N("ประเภท", "Type"), TTYPE[x.taskType] || "—") + fact(N("ใช้เวลา", "Time needed"), x.hours ? hrs(x.hours) : N("ยังไม่ใส่", "Not set")) + "</div>" + linkRow(byId(x.campaignId)) + taskEditor(x),
+        '<a class="cc-dt-link" href="../tasks/#/tasks">' + N("เปิดในหน้างานทีม", "Open in team tasks") + "</a>");
+    }
+    if (c.t === "post") {
+      x = DAYDATA.posts.filter(function (q) { return q.id === c.id; })[0]; if (!x) return "";
+      return cardWrap("#3370FF", pill(N("โพสต์", "Post"), "") + pill(pword(x), pstate(x)), "", esc(x.topic), longDay(x.date) + ", " + x.time,
+        '<div class="cc-dt-facts">' + fact(N("เพจ", "Page"), esc(dn(PAGE_BRANCH[x.pageId]))) + fact(N("ช่องทาง", "Channels"), chipsOf(x.channels)) + fact(N("ประเภท", "Type"), PTYPE[x.kind] || "—") +
+        fact(N("ลิงก์โพสต์", "Post link"), x.url ? esc(x.url) : '<span class="cc-gmute">' + N("ยังไม่ได้ใส่", "Not added yet") + "</span>") + "</div>" + (x.note ? '<div class="cc-dt-note">' + esc(x.note === AUTO_NOTE ? N(AUTO_NOTE, "Created automatically from the marketing calendar") : x.note) + "</div>" : "") + linkRow(byId(x.campaignId)),
+        '<a class="cc-dt-link" href="../tasks/#/posts">' + N("เปิดในตารางโพสต์", "Open in post schedule") + "</a>");
+    }
+    if (c.t === "posts") {
+      x = DAYDATA.posts.filter(function (q) { return c.ids.indexOf(q.id) !== -1; }).sort(function (p, q) { return p.date + p.time < q.date + q.time ? -1 : 1; });
+      return cardWrap("#3370FF", pill(N("โพสต์", "Posts"), ""), "", nUnit(x.length, "โพสต์", "post"), x.length && c.day ? longDay(c.day) : "", x.map(function (p) { return postRow(p, !c.day); }).join(""));
+    }
+    return nuPanel();
+  }
+  function notesCard() {
+    return cardWrap("#3370FF", '<span class="nu-pill">' + N("มุมมองของฝ่ายบัญชี", "What Accounting sees") + "</span>", "", N("การแจ้งเตือนของฝ่ายบัญชี", "Accounting's notifications"), N("เมื่อเพิ่มหรือลบโปรโมชั่น หรือแก้ส่วนที่อยู่บนปุ่ม POS", "Sent when a promotion is added or deleted, or something on its POS button changes"),
+      NOTES.map(function (n) {
+        var t = n.taskId && DAYDATA.tasks.filter(function (q) { return q.id === n.taskId; })[0], d = new Date(n.at), tag = t ? "button" : "div";
+        return "<" + tag + (t ? ' type="button" data-task="' + n.taskId + '"' : "") + ' class="nt' + (n.read ? "" : " new") + '"><span><b>' + esc(n.text) + "</b><em>" + esc(n.name || "") + "</em>" + (n.lines || []).map(function (l) { return "<small>" + esc(l) + "</small>"; }).join("") +
+          "<small>" + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + (n.byName ? N(" โดย " + n.byName, ", by " + n.byName) : "") + "</small></span>" + (t ? '<i>' + N("เปิดงาน", "Open task") + "</i>" : "") + "</" + tag + ">";
+      }).join("") || '<p class="nu-none">' + N("ยังไม่มี ลองเพิ่มหรือแก้โปรโมชั่นดู", "None yet. Add or change a promotion to see one.") + "</p>");
+  }
+  NU.openNotes = async function () {
+    openCard({ t: "notes" });
+    try { await api("/t/cal/notes/read", { method: "PUT", body: "{}" }); } catch (e) {}
+    NU.noteCount(0);   /* the card keeps showing which ones were new until it is opened again */
+  };
+  /* the accounting box in the form: for a promotion it is always on, for anything else it is not needed */
+  function nuAcc() {
+    var box = document.querySelector(".cc-accbox"), note = $("nuAccNote"); if (!box) return;
+    var on = nu(), promo = SUB[getSub()].kind === "promo";
+    if (!note) { note = document.createElement("div"); note.id = "nuAccNote"; box.insertBefore(note, box.firstChild); note.innerHTML = "<b>" + N("ฝ่ายบัญชีได้รับแจ้งเมื่อปุ่ม POS ต้องเปลี่ยน", "Accounting is told when the POS button needs to change") + "</b><p>" + N("กดบันทึกแล้ว ฝ่ายบัญชีได้การแจ้งเตือนพร้อมงานสร้างปุ่มโปรโมชั่นในระบบ กำหนดส่งวันก่อนเริ่ม หรือวันนี้ถ้าเริ่มไปแล้ว", "When you save, Accounting gets a notification and a task for the promotion button in the system. Only changes to the name, dates, time, branches, button type or what to set count; other edits (message, budget, note, owner) don't notify her. Due the day before the promotion starts, or today if that has passed.") + "</p>"; }
+    $("cc-owners").closest(".cc-field").style.display = on ? "none" : "";
+    box.style.display = on && !promo ? "none" : ""; note.style.display = on ? "" : "none";
+    box.classList.toggle("nu-on", on); $("ccAccHint").style.display = on ? "none" : "";
+    if (on) $("ccAccFields").style.display = ""; else applyAccUI();
+  }
+  document.addEventListener("click", function (e) { if (e.target.closest && e.target.closest("#cc-sub")) setTimeout(nuAcc, 0); });
+  function paintCard() {
+    var ov = $("nuCard"), top = cards[cards.length - 1], h = top ? cardHtml(top) : "";
+    if (top && !h) { cards.pop(); return paintCard(); }   /* it was deleted */
+    if (!top) { if (ov) ov.classList.remove("open"); document.documentElement.classList.remove("cc-dt-on"); return; }
+    if (!ov) { ov = document.createElement("div"); ov.id = "nuCard"; ov.className = "cc-dt"; ov.innerHTML = '<div class="cc-dt-box" role="dialog" aria-modal="true" tabindex="-1"></div>'; document.body.appendChild(ov); }
+    var box = ov.firstChild; box.className = "cc-dt-box " + top.t;
+    box.innerHTML = (cards.length > 1 ? '<button type="button" class="nu-back" data-cback="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>' + N("ย้อนกลับ", "Back") + "</button>" : "") + h;
+    ov.classList.add("open"); document.documentElement.classList.add("cc-dt-on");
+  }
+  function openCard(c) {
+    hideHover(0, true);
+    if (!cards.length) cardFrom = document.activeElement;
+    var k = c.t + (c.id || c.ids || ""), at = cards.map(function (y) { return y.t + (y.id || y.ids || ""); }).indexOf(k);
+    if (at !== -1) cards.length = at + 1; else cards.push(c);
+    paintCard(); var b = $("nuCard").firstChild; b.scrollTop = 0; b.focus({ preventScroll: true });
+  }
+  function closeCards() {
+    if (!cards.length) return; cards = []; paintCard();
+    if (cardFrom && document.body.contains(cardFrom)) cardFrom.focus({ preventScroll: true });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && cards.length) { e.stopImmediatePropagation(); cards.pop(); paintCard(); }
+  }, true);
+  matchMedia("(min-width:1000px)").addEventListener("change", function () { if (nu()) { closeCards(); render(); } });
+
+  /* ---- Work limit: hours already booked on a day against what the person can take ---- */
+  var TEAM = { people: [], kinds: [] }, jobs = [], editJob = null;
+  function r2(n) { return Math.round(n * 100) / 100; }
+  function hrs(n) { return r2(n) + (EN ? " h" : " ชม."); }
+  function dow(d) { return parseISO(d).getDay(); }
+  function person(n) { return TEAM.people.filter(function (p) { return p.name === n; })[0]; }
+  function kindJ(k) { return TEAM.kinds.filter(function (x) { return x.k === k; })[0]; }
+  function usual(k, who) { var q = kindJ(k); return q && q.h[who] != null ? q.h[who] : q && q.h["*"] != null ? q.h["*"] : 1; }
+  function shortDay(d) { return DOW[dow(d)] + " " + segText(d); }
+  /* everything on one person's day: regular jobs, saved tasks, and jobs still open in the form */
+  function loadOf(who, d, skip) {
+    var p = person(who) || { name: who, limit: null, days: null, daily: [], weekly: [] }, off = !!(p.days && p.days.indexOf(dow(d)) === -1);
+    var reg = off ? [] : p.daily.concat(p.weekly.filter(function (w) { return w.dow === dow(d); }));
+    var ts = DAYDATA.tasks.filter(function (t) { return t.who === who && thaiDay(t.dueAt) === d && t !== skip && t.id !== (skip && skip.taskId); });
+    var nw = jobs.filter(function (j) { return j.who === who && j.date === d && j !== skip; });
+    var sum = function (a, k) { return a.reduce(function (s, x) { return s + (+x[k] || 0); }, 0); };
+    var R = sum(reg, "h"), W = sum(ts, "hours") + sum(nw, "hours");
+    return { p: p, off: off, limit: p.limit, reg: reg, tasks: ts, fresh: nw, R: R, W: W, used: R + W };
+  }
+  function fits(who, d, h, skip) { var l = loadOf(who, d, skip); return !l.off && l.limit != null && l.used + h <= l.limit + .001; }
+  /* nearest day with room: before the item starts if possible, otherwise after */
+  function freeDay(who, d, h, skip, start) {
+    var t = todayISO(), i, a, b;
+    for (i = 1; i <= 14; i++) {
+      a = isoOf(addDays(parseISO(d), -i)); b = isoOf(addDays(parseISO(d), i));
+      if (start && a >= t && a < start && fits(who, a, h, skip)) return a;
+      if ((!start || b < start) && b >= t && fits(who, b, h, skip)) return b;
+    }
+    if (start) for (i = 0; i <= 14; i++) { b = isoOf(addDays(parseISO(start > t ? start : t), i)); if (b !== d && fits(who, b, h, skip)) return b; }
+    return null;
+  }
+  /* nobody has room: the least busy working day, if it is better than the chosen one */
+  function lightDay(who, d, h, skip, start, from) {
+    var t = todayISO(), l0 = loadOf(who, d, skip), best = null;
+    for (var i = 0; i <= 14; i++) {
+      var x = isoOf(addDays(parseISO(t), i)), l = loadOf(who, x, skip);
+      if (x === d || l.off || l.limit == null || (start && start > t && x >= start)) continue;
+      if (!best || l.used < best.u) best = { d: x, u: l.used };
+    }
+    if (!(best && (l0.off || best.u < l0.used - .001))) return start ? lightDay(who, d, h, skip, null, start) : null;
+    return { d: best.d, u: best.u + h, late: !!from && best.d >= from };
+  }
+  function loadBar(l, add) {
+    var tot = l.used + (add || 0), M = Math.max(l.limit || tot || 1, tot), over = l.limit != null && tot > l.limit + .001;
+    var s = function (w, c) { return w ? '<i class="' + c + '" style="width:' + (w / M * 100) + '%"></i>' : ""; };
+    return '<span class="wl-bar">' + s(l.R, "reg") + s(l.W, "wrk") + s(add, over ? "bad" : "add") + (over ? '<u style="left:' + (l.limit / M * 100) + '%"></u>' : "") + "</span>";
+  }
+  function loadText(l, add) {
+    var tot = l.used + (add || 0);
+    if (l.off) return N("วันหยุด", "Day off");
+    if (l.limit == null) return hrs(tot) + N(" · ยังไม่ตั้งขีดจำกัด", ", no limit set");
+    return EN ? r2(tot) + " of " + hrs(l.limit) : r2(tot) + "/" + hrs(l.limit);
+  }
+  function isOver(l, add) { return l.off || (l.limit != null && l.used + (add || 0) > l.limit + .001); }
+  function whoCan(j) { var k = kindJ(j.kind); return k && k.who.length && !j.all ? k.who : TEAM.people.map(function (p) { return p.name; }); }
+  function itemStart(j) {
+    if (j.taskId) { var c = byId(j.campaignId); return c && c.start > todayISO() ? c.start : null; }
+    var g = getSeg("#cc-scope", "range") === "month" ? [] : getRanges(); return g.length ? g[0].s : null;
+  }
+  function ctLine(j, key) {
+    var c = contentOf(j), txt = c === "art" ? N("งานอาร์ตเวิร์ก · ขึ้นในตารางโพสต์ ครบกำหนด 1 วันก่อนเริ่ม", "Artwork · goes to the post schedule, due 1 day before it starts")
+      : c === "video" ? N("งานวิดีโอ · ขึ้นในตารางโพสต์ ครบกำหนด 3 วันก่อนเริ่ม", "Video · goes to the post schedule, due 3 days before it starts") : "";
+    if (j.own) return '<label class="wl-ct-pick">' + N("ประเภทงาน", "Type of work") + '<select data-jct="' + key + '"><option value="">' + N("ไม่ใช่งานคอนเทนต์", "Not content") + '</option><option value="art"' + (c === "art" ? " selected" : "") + ">" + N("อาร์ตเวิร์ก (1 วันก่อนเริ่ม)", "Artwork (due 1 day before)") + '</option><option value="video"' + (c === "video" ? " selected" : "") + ">" + N("วิดีโอ (3 วันก่อนเริ่ม)", "Video (due 3 days before)") + "</option></select></label>";
+    return c ? '<p class="wl-ct ' + c + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (c === "art" ? '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>' : '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>') + "</svg>" + txt + "</p>" : "";
+  }
+  function jobRow(j, key) {
+    var l = loadOf(j.who, j.date, j), h = +j.hours || 0, bad = isOver(l, h), st = itemStart(j), box = "";
+    if (bad) {
+      var fd = freeDay(j.who, j.date, h, j, st), others = whoCan(j).filter(function (w) { return w !== j.who && fits(w, j.date, h, j); });
+      var lt = fd ? null : lightDay(j.who, j.date, h, j, st);
+      box = '<div class="wl-warn"><b>' + (l.off ? N(j.who + " หยุดวันนี้", j.who + " is off on this day") : N(j.who + " เกินขีดจำกัด " + hrs(l.used + h - l.limit), j.who + " would be " + hrs(l.used + h - l.limit) + " over the limit")) + "</b>" +
+        (fd ? "" : "<p>" + N("ไม่มีวันว่างพอใน 14 วัน", "No day with enough room in the next 14 days") + "</p>") +
+        '<div>' + (fd ? '<button type="button" data-jmove="' + key + "|" + fd + '">' + N("ย้ายไป ", "Move to ") + shortDay(fd) + (st && fd >= st ? N(" (หลังเริ่มแล้ว)", " (after it starts)") : "") + "</button>" : "") +
+        (lt ? '<button type="button" data-jmove="' + key + "|" + lt.d + '">' + N("ย้ายไปวันที่เบาสุด ", "Move to the lightest day, ") + shortDay(lt.d) + " (" + hrs(lt.u) + (lt.late ? N(", หลังเริ่มแล้ว", ", after it starts") : "") + ")</button>" : "") +
+        others.map(function (w) { return '<button type="button" data-jwho="' + key + "|" + esc(w) + '">' + N("ให้ " + esc(w) + " ทำ", "Give to " + esc(w)) + "</button>"; }).join("") +
+        (l.off ? "" : '<button type="button" data-load="' + esc(j.who) + "|" + j.date + '">' + N("ดูหรือย้ายงานอื่นของ " + esc(j.who), "See or move " + esc(j.who) + "'s other work") + "</button>") + "</div></div>";
+    }
+    return '<div class="wl-job' + (bad ? " over" : "") + '">' + (key === "T" ? "" : '<div class="wl-jt"><b>' + (j.own ? N("งานอื่น", "Other job") : esc(j.title)) + '</b><button type="button" data-jdel="' + key + '" aria-label="' + N("เอาออก", "Remove") + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>' + (j.own ? '<div class="wl-own"><label>' + N("ชื่องาน", "Job name") + '<input type="text" maxlength="200" data-jn="' + key + '" value="' + esc(j.title) + '" placeholder="' + N("เช่น จัดดิสเพลย์หน้าร้าน", "e.g. Set up the shop window") + '"' + (j.bad ? ' aria-invalid="true"' : "") + "></label><label>" + N("รายละเอียด (ไม่บังคับ)", "Details (optional)") + '<textarea rows="2" maxlength="2000" data-jt="' + key + '" placeholder="' + N("ต้องทำอะไรบ้าง", "What needs to be done") + '">' + esc(j.detail || "") + "</textarea></label></div>" : "")) +
+      (key === "T" ? "" : ctLine(j, key)) +
+      '<div class="wl-in"><label>' + N("ใช้เวลา (ชม.)", "Hours") + '<input type="number" inputmode="decimal" min="0" max="24" step="0.25" data-jh="' + key + '" value="' + esc(j.hours) + '"></label><label>' + N("ทำวันที่", "Day") + '<input type="date" data-jd="' + key + '" value="' + j.date + '"></label></div>' +
+      '<div class="wl-ppl">' + whoCan(j).map(function (w) {
+        var q = loadOf(w, j.date, j);
+        return '<button type="button" class="wl-p' + (isOver(q, h) ? " over" : "") + '" data-jwho="' + key + "|" + esc(w) + '" aria-pressed="' + (w === j.who) + '"><b>' + esc(w) + "</b>" + loadBar(q, h) + "<small>" + loadText(q, h) + "</small></button>";
+      }).join("") + "</div>" + (!j.all && whoCan(j).length < TEAM.people.length ? '<button type="button" class="nu-all" data-jall="' + key + '">' + N("เลือกคนอื่น", "Choose someone else") + "</button>" : "") + box + "</div>";
+  }
+  /* content jobs go to the post schedule: artwork is due 1 day before the item starts, video 3 days before */
+  var CONTENT = { aw: "art", clip: "video" };
+  function contentOf(j) { return j.kind === "other" ? j.ctype || "" : CONTENT[j.kind] || ""; }
+  function prepDay(j) {
+    var c = j ? contentOf(j) : "", lead = c === "art" ? 1 : 3;
+    var g = getSeg("#cc-scope", "range") === "month" ? [] : getRanges(), t = todayISO(), d = g.length ? isoOf(addDays(parseISO(g[0].s), -lead)) : t;
+    return d < t ? t : d;
+  }
+  function addJob(k) {
+    var q = kindJ(k), d = prepDay({ kind: k }), best = null, j;
+    (q.who.length ? q.who : TEAM.people.filter(function (p) { return p.limit != null; }).concat(TEAM.people).slice(0, Math.max(1, TEAM.people.filter(function (p) { return p.limit != null; }).length)).map(function (p) { return p.name; })).forEach(function (w) {   /* start with someone whose hours are known */
+      var l = loadOf(w, d), h = usual(k, w), room = l.off ? -99 : l.limit == null ? 0 : l.limit - l.used - h;
+      if (!best || room > best.r) best = { w: w, r: room };
+    });
+    j = { kind: k, title: EN ? q.en : q.th, who: best.w, date: d, hours: usual(k, best.w) };
+    if (k === "other") { j.title = ""; j.detail = ""; j.own = true; }   /* she names it herself */
+    jobs.push(j);
+  }
+  var JSET = ["aw", "voice", "signmate", "sign"];
+  function hasJob(k) { return jobs.some(function (j) { return j.kind === k; }); }
+  function dropJobs(ks) { jobs = jobs.filter(function (j) { return ks.indexOf(j.kind) === -1; }); }
+  function jobsError() {
+    var n = jobs.findIndex(function (j) { return j.own && !j.title.trim(); }); if (n === -1) return "";
+    jobs[n].bad = true; paintJobs(); var el = document.querySelector('[data-jn="' + n + '"]'); if (el) { el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); }
+    return N("ใส่ชื่องานอื่นก่อน", "Give the other job a name first");
+  }
+  document.addEventListener("input", function (e) {
+    var v = e.target.getAttribute("data-jn"), w = e.target.getAttribute("data-jt");
+    if (v != null && jobs[+v]) { jobs[+v].title = e.target.value; jobs[+v].bad = false; e.target.removeAttribute("aria-invalid"); $("ccErr").textContent = ""; }
+    if (w != null && jobs[+w]) jobs[+w].detail = e.target.value;
+  });
+  function addBtn(attr, on, label) {
+    return '<button type="button" ' + attr + ' aria-pressed="' + on + '"><span aria-hidden="true">' + (on ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : "+") + "</span>" + label + "</button>";
+  }
+  function paintJobs() {
+    nuAcc();
+    var el = $("nuJobs"); if (!el) return;
+    if (!nu() || !TEAM.people.length) { el.innerHTML = ""; return; }
+    var over = jobs.filter(function (j) { return isOver(loadOf(j.who, j.date, j), +j.hours || 0); }).length, tot = jobs.reduce(function (s, j) { return s + (+j.hours || 0); }, 0);
+    var had = editingId ? handTasks(editingId) : [], who = uniq(had.concat(jobs).map(function (t) { return t.who; })), old = editingId && (byId(editingId) || {}).owner;
+    el.innerHTML = "<label>" + N("มอบหมายงานให้ทีม", "Assign work to the team") + '</label><div class="cc-hint">' + N("เลือกงานที่ต้องทำ แล้วดูว่าวันนั้นใครยังรับงานได้", "Pick the jobs this needs, then see who has room that day") + "</div>" +
+      (had.length ? '<div class="ow-had">' + had.map(function (t) { return "<div><b>" + esc(t.who) + "</b><span>" + esc(t.title) + "<small>" + shortDay(thaiDay(t.dueAt)) + " · " + TASK_STATUS_TH[t.status] + "</small></span></div>"; }).join("") + "</div>" : "") +
+      '<p class="ow-line' + (who.length ? "" : " none") + '">' + (who.length ? N("ผู้รับผิดชอบ: ", "Owner: ") + "<b>" + esc(who.join(", ")) + "</b>" : N("ยังไม่มีผู้รับผิดชอบ เลือกงานอย่างน้อยหนึ่งงาน", "No owner yet. Pick at least one job and choose who does it.") + (old ? "<br>" + N("ชื่อที่เคยใส่ไว้: ", "Name entered before: ") + esc(old) : "")) + "</p>" +
+      jobs.map(function (j, i) { return jobRow(j, i); }).join("") +
+      (jobs.length ? '<p class="wl-sum' + (over ? " over" : "") + '">' + (EN ? nUnit(jobs.length, "", "job") + ", " + hrs(tot) + " in total. " + (over ? nUnit(over, "", "job") + " over a limit. You can still save." : "Everyone has room.") : jobs.length + " งาน รวม " + hrs(tot) + " " + (over ? "เกินขีดจำกัด " + over + " งาน แต่ยังบันทึกได้" : "ทุกคนรับไหว")) + "</p>" : "") +
+      '<div class="wl-add">' + addBtn('data-jset="1"', JSET.every(hasJob), N("ชุดงานโปรโมชั่นปกติ (4 งาน)", "Usual promotion set (4 jobs)")) +
+      TEAM.kinds.filter(function (k) { return k.k !== "sys"; }).map(function (k) { return k.k === "other" ? addBtn('data-jadd="other"', false, hasJob("other") ? N("เพิ่มงานอื่นอีก", "Another job") : esc(EN ? k.en : k.th)).replace(' aria-pressed="false"', "") : addBtn('data-jadd="' + k.k + '"', hasJob(k.k), esc(EN ? k.en : k.th)); }).join("") + "</div>";
+  }
+  function resetJobs() { jobs = []; paintJobs(); }
+  async function saveJobs(cid, name) {
+    if (!jobs.length) return;
+    await api("/t/cal/jobs", { method: "POST", body: JSON.stringify({ campaignId: cid, tasks: jobs.map(function (j) { var kk = (TEAM.kinds || []).filter(function (k) { return k.k === j.kind; })[0]; return { title: (j.own || !kk || !kk.th ? j.title.trim() : kk.th) + ": " + name, detail: (j.detail || "").trim(), kind: j.kind, content: contentOf(j) || null, who: j.who, hours: +j.hours || 0, date: j.date }; }) }) });
+    jobs = [];
+  }
+  async function moveTask(id, ch, msg) {
+    var body = {}; if (ch.who) body.who = ch.who; if (ch.hours != null) body.hours = ch.hours; if (ch.dueAt) body.date = ch.dueAt.slice(0, 10);
+    try { await api("/t/cal/tasks/" + id, { method: "PUT", body: JSON.stringify(body) }); } catch (e) { toast(e.message); return; }
+    editJob = null; await loadDayData(); render(); paintJobs(); toast(msg);
+  }
+  function taskEditor(x) {
+    if (x.status === "done" || !TEAM.people.length) return "";
+    if (!editJob || editJob.taskId !== x.id) editJob = { taskId: x.id, kind: x.kind, campaignId: x.campaignId, title: x.title, who: x.who, hours: x.hours || 0, date: thaiDay(x.dueAt) };
+    var ch = editJob.who !== x.who || +editJob.hours !== +(x.hours || 0) || editJob.date !== thaiDay(x.dueAt);
+    return '<h3 class="nu-ch">' + N("เปลี่ยนคนหรือย้ายวัน", "Change the person or day") + "</h3>" + jobRow(editJob, "T") + (ch ? '<button type="button" class="cc-btn primary wl-save" data-jsave="1">' + N("บันทึกการเปลี่ยน", "Save change") + "</button>" : "");
+  }
+  function teamRows(d) {
+    return TEAM.people.map(function (p) {
+      var l = loadOf(p.name, d); if (l.limit == null && !l.used) return "";
+      var bad = isOver(l, 0) && (!l.off || l.used > 0);
+      return '<button type="button" class="wl-p row' + (bad ? " over" : "") + '" data-load="' + esc(p.name) + "|" + d + '"><b>' + esc(p.name) + "</b>" + loadBar(l, 0) + "<small>" + loadText(l, 0) + (l.off && l.used ? ", " + hrs(l.used) : "") + "</small></button>";
+    }).join("");
+  }
+  function loadCard(c) {
+    var l = loadOf(c.who, c.d), over = isOver(l, 0) && l.used > 0;
+    var line = function (n, h, sub, btn) { return '<div class="wl-line"><span><b>' + esc(n) + "</b>" + (sub ? "<small>" + sub + "</small>" : "") + "</span><em>" + (h ? hrs(h) : "—") + "</em>" + (btn || "") + "</div>"; };
+    return cardWrap(over ? "#F54A45" : "#3370FF", '<span class="nu-pill' + (over ? " late" : " ok") + '">' + (l.off ? N("วันหยุด", "Day off") : over ? N("เกิน ", "") + hrs(l.used - l.limit) + N("", " over") : l.limit == null ? N("ยังไม่ตั้งขีดจำกัด", "No limit set") : hrs(l.limit - l.used) + N(" ว่าง", " free")) + "</span>", "", esc(c.who), longDay(c.d),
+      '<div class="wl-big">' + loadBar(l, 0) + "<span>" + loadText(l, 0) + "</span></div>" +
+      (l.reg.length ? '<h3 class="nu-ch">' + N("งานประจำ", "Regular work") + "</h3>" + l.reg.map(function (x) { return line(EN ? x.en : x.th, x.h, x.dow != null ? N("ทุกสัปดาห์", "Every week") : N("ทุกวัน", "Every day")); }).join("") : "") +
+      '<h3 class="nu-ch">' + N("งานที่มอบหมาย", "Assigned tasks") + "</h3>" + (l.tasks.length || l.fresh.length ? "" : '<p class="nu-none">' + N("ไม่มี", "None") + "</p>") +
+      l.fresh.map(function (j) { return line(j.title || N("งานอื่น", "Other job"), j.hours, N("งานใหม่ ยังไม่บันทึก", "New, not saved yet")); }).join("") +
+      l.tasks.map(function (t) {
+        var b = ""; if (t.status !== "done") {
+          var ref = { taskId: t.id, kind: t.kind, campaignId: t.campaignId }, st = itemStart(ref), fd = freeDay(c.who, c.d, t.hours || 0, ref, st), lt = !fd && isOver(l, 0) ? lightDay(c.who, c.d, t.hours || 0, ref, st) : null;
+          var o = whoCan(ref).filter(function (w) { return w !== c.who && fits(w, c.d, t.hours || 0, ref); });
+          b = '<div class="wl-mv">' + (fd ? '<button type="button" data-tmove="' + t.id + "|" + fd + '">' + N("ย้ายไป ", "Move to ") + shortDay(fd) + (st && fd >= st ? N(" (หลังเริ่มแล้ว)", " (after it starts)") : "") + "</button>" : "") + (lt ? '<button type="button" data-tmove="' + t.id + "|" + lt.d + '">' + N("ย้ายไปวันที่เบาสุด ", "Move to the lightest day, ") + shortDay(lt.d) + " (" + hrs(lt.u) + (lt.late ? N(", หลังเริ่มแล้ว", ", after it starts") : "") + ")</button>" : "") + o.map(function (w) { return '<button type="button" data-tgive="' + t.id + "|" + esc(w) + '">' + N("ให้ " + esc(w) + " ทำ", "Give to " + esc(w)) + "</button>"; }).join("") + '<button type="button" data-task="' + t.id + '">' + N("เปิดงาน", "Open task") + "</button></div>";
+        }
+        return line(t.title, t.hours, '<span class="ts-' + t.status + '">' + TASK_STATUS_TH[t.status] + "</span>", b);
+      }).join(""));
+  }
+  function timesCard() {
+    var num = function (path, v) { return '<input type="number" inputmode="decimal" min="0" max="24" step="0.25" data-tm="' + path + '" value="' + (v == null ? "" : v) + '" aria-label="' + N("ชั่วโมง", "Hours") + '">'; };
+    return cardWrap("#3370FF", '<span class="nu-pill">' + N("ตั้งค่า", "Settings") + "</span>", "", N("เวลาทำงานของทีม", "Team times"), N("แก้ตัวเลขแล้วแถบเวลาจะเปลี่ยนทันที", "Change a number and every bar updates"),
+      '<h3 class="nu-ch">' + N("เวลาทำงาน", "Working hours") + '</h3><div class="wl-shift"><label>' + N("เริ่ม", "Start") + '<input type="time" data-ts="s" value="' + TEAM.shift.s + '"></label><label>' + N("เลิก", "End") + '<input type="time" data-ts="e" value="' + TEAM.shift.e + '"></label><label>' + N("พัก (ชม.)", "Break (h)") + '<input type="number" inputmode="decimal" min="0" max="4" step="0.25" data-ts="b" value="' + TEAM.shift.b + '"></label></div><p class="nu-none">' + N("ลงงานได้สูงสุด " + hrs(capHours()) + " ต่อวัน", "Up to " + hrs(capHours()) + " of work can be booked a day") + "</p>" +
+      TEAM.people.map(function (p, i) {
+        return '<h3 class="nu-ch">' + esc(p.name) + '</h3><div class="wl-tm"><span>' + N("รับงานได้ต่อวัน", "Can take per day") + "</span>" + num("p|" + i + "|limit", p.limit) + "</div>" +
+          '<div class="wl-days">' + [1, 2, 3, 4, 5, 6, 0].map(function (w) { return '<button type="button" data-tday="' + i + "|" + w + '" aria-pressed="' + (!p.days || p.days.indexOf(w) !== -1) + '">' + DOW[w] + "</button>"; }).join("") + "</div>" +
+          p.daily.map(function (x, k) { return '<div class="wl-tm"><span>' + esc(EN ? x.en : x.th) + "<small>" + N("ทุกวัน", "Every day") + (x.note ? ", " + esc(x.note) : "") + "</small></span>" + num("p|" + i + "|daily|" + k, x.h) + "</div>"; }).join("") +
+          p.weekly.map(function (x, k) { return '<div class="wl-tm"><span>' + esc(EN ? x.en : x.th) + "<small>" + N("ทุก", "Every ") + DOW_FULL[x.dow] + "</small></span>" + num("p|" + i + "|weekly|" + k, x.h) + "</div>"; }).join("");
+      }).join("") + '<h3 class="nu-ch">' + N("เวลาปกติต่องาน", "Usual time for each job") + "</h3>" +
+      TEAM.kinds.map(function (k, i) { return Object.keys(k.h).map(function (w) { return '<div class="wl-tm"><span>' + esc(EN ? k.en : k.th) + (w === "*" ? "" : "<small>" + esc(w) + "</small>") + "</span>" + num("k|" + i + "|" + esc(w), k.h[w]) + "</div>"; }).join(""); }).join(""));
+  }
+  function shiftHours() { return Math.max(0, r2((mins(TEAM.shift.e) - mins(TEAM.shift.s)) / 60 - TEAM.shift.b)); }
+  function capHours() { var h = shiftHours(); return TEAM.shift.cap != null ? Math.min(TEAM.shift.cap, h) : h; }
+  async function saveTeam() { try { TEAM = await api("/t/cal/team", { method: "PUT", body: JSON.stringify(TEAM) }); } catch (e) { toast(e.message); } }
+  function jobAt(k) { return k === "T" ? editJob : jobs[+k]; }
+  function repaintWork() { paintJobs(); if (cards.length) paintCard(); }
+  function workClick(e) {
+    var g = function (a) { var el = e.target.closest("[data-" + a + "]"); return el && el.getAttribute("data-" + a); }, v, p, j;
+    if ((v = g("jadd")) === "other") { addJob(v); paintJobs(); e.preventDefault(); v = document.querySelector('[data-jn="' + (jobs.length - 1) + '"]'); v.scrollIntoView({ block: "center" }); v.focus({ preventScroll: true }); return true; }
+    if (v) { if (hasJob(v)) dropJobs([v]); else addJob(v); paintJobs(); return true; }
+    if (g("jset")) { if (JSET.every(hasJob)) dropJobs(JSET); else JSET.filter(function (k) { return !hasJob(k); }).forEach(addJob); paintJobs(); return true; }
+    if ((v = g("jdel")) != null) { jobs.splice(+v, 1); paintJobs(); return true; }
+    if ((v = g("jwho"))) { p = v.split("|"); j = jobAt(p[0]); if (p[0] !== "T" && +j.hours === usual(j.kind, j.who)) j.hours = usual(j.kind, p[1]); j.who = p[1]; repaintWork(); return true; }
+    if ((v = g("jall"))) { jobAt(v).all = true; repaintWork(); return true; }
+    if ((v = g("jmove"))) { p = v.split("|"); j = jobAt(p[0]); j.date = p[1]; j.touched = true; repaintWork(); return true; }
+    if (g("jsave")) { j = editJob; moveTask(j.taskId, { who: j.who, hours: +j.hours || 0, dueAt: j.date + "T18:00:00+07:00" }, N("บันทึกแล้ว", "Saved")); return true; }
+    if ((v = g("tmove"))) { p = v.split("|"); moveTask(p[0], { dueAt: p[1] + "T18:00:00+07:00" }, N("ย้ายไป ", "Moved to ") + shortDay(p[1])); return true; }
+    if ((v = g("tgive"))) { p = v.split("|"); moveTask(p[0], { who: p[1] }, N("ให้ " + p[1] + " ทำแล้ว", "Given to " + p[1])); return true; }
+    if ((v = g("load"))) { p = v.split("|"); openCard({ t: "load", who: p[0], d: p[1], id: v }); return true; }
+    if (g("times")) { openCard({ t: "times" }); return true; }
+    if ((v = g("tday"))) {
+      p = v.split("|"); j = TEAM.people[+p[0]]; var w = +p[1]; j.days = j.days || [0, 1, 2, 3, 4, 5, 6];
+      j.days = j.days.indexOf(w) === -1 ? j.days.concat(w) : j.days.filter(function (x) { return x !== w; }); saveTeam(); render(); paintJobs(); return true;
+    }
+    return false;
+  }
+  document.addEventListener("change", function (e) {
+    var t = e.target, v, j;
+    if (t.hasAttribute("data-jn") || t.hasAttribute("data-jt")) return;   /* kept while typing; no repaint, so the next click or tab still lands */
+    if ((v = t.getAttribute("data-jh")) != null) { j = jobAt(v); j.hours = Math.max(0, +t.value || 0); repaintWork(); return; }
+    if ((v = t.getAttribute("data-jct")) != null) { j = jobAt(v); j.ctype = t.value; if (!j.touched) j.date = prepDay(j); repaintWork(); return; }
+    if ((v = t.getAttribute("data-jd")) != null) { if (t.value) { j = jobAt(v); j.date = t.value; j.touched = true; } repaintWork(); return; }
+    if ((v = t.getAttribute("data-ts"))) {
+      if (t.value !== "") {
+        TEAM.shift[v] = v === "b" ? Math.max(0, +t.value) : t.value;
+        TEAM.people.forEach(function (p) { if (p.limit != null) p.limit = capHours(); });
+        saveTeam();
+      }
+      render(); paintJobs(); return;
+    }
+    if ((v = t.getAttribute("data-tm"))) {
+      v = v.split("|"); var n = t.value === "" ? null : Math.max(0, +t.value);
+      if (v[0] === "k") TEAM.kinds[+v[1]].h[v[2]] = n || 0; else if (v[2] === "limit") TEAM.people[+v[1]].limit = n; else TEAM.people[+v[1]][v[2]][+v[3]].h = n || 0;
+      saveTeam(); var top = $("nuCard").firstChild.scrollTop; render(); $("nuCard").firstChild.scrollTop = top; paintJobs(); return;
+    }
+    if (jobs.length && t.closest("#ccDrawer")) { jobs.forEach(function (q) { if (!q.touched) q.date = prepDay(q); }); paintJobs(); }
+  });
+
+  var DAY_SHUT = function () { return { team: true, posts: true, starts: true, running: true, cal: true }; }, daySec = DAY_SHUT();   /* a day opens with only "Tasks due" open */
+  function nuPanel() {
+    var d = dayOpen, dt = parseISO(d), tasks = tasksOn(d), posts = postsOn(d), list = itemsOn(d), t = todayISO();
+    var chev = function (p) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg>'; };
+    var none = function (x) { return '<p class="nu-none">' + x + "</p>"; };
+    var sec = function (key, title, n, body) {
+      var shut = !!daySec[key];
+      return '<section class="nu-sec' + (shut ? " shut" : "") + '"><h4><button type="button" data-dsec="' + key + '" aria-expanded="' + !shut + '"><span class="nu-sh">' + title + "</span>" + (n === "" ? "" : '<span class="nu-sn">' + n + "</span>") +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h4>' + (shut ? "" : '<div class="nu-sb">' + body + "</div>") + "</section>";
+    };
+    var open = tasks.filter(function (x) { return x.status !== "done"; }), done = tasks.filter(function (x) { return x.status === "done"; });
+    var taskBody = tasks.length ? '<div class="nu-prog" role="img" aria-label="' + N("เสร็จ " + done.length + " จาก " + tasks.length, done.length + " of " + tasks.length + " done") + '"><i style="width:' + Math.round(done.length / tasks.length * 100) + '%"></i></div>' +
+      (open.length ? '<p class="nu-sub">' + N("ยังไม่เสร็จ", "Not done yet") + " · " + open.length + "</p>" + open.map(taskRow).join("") : '<p class="nu-sub ok">' + N("ทุกงานเสร็จแล้ว", "Every task is done") + "</p>") +
+      (done.length ? '<p class="nu-sub ok">' + N("เสร็จแล้ว", "Completed") + " · " + done.length + "</p>" + done.map(taskRow).join("") : "")
+      : none(N("ไม่มีงานครบกำหนดวันนี้", "No tasks due on this day"));
+    var itemRow = function (it) {
+      var r = runOn(it, d), b = (it.branches || []).map(dn).join(" · ");
+      return '<button type="button" class="nu-row" data-open="' + it.id + '"><i style="background:' + colorOf(it) + '"></i><span class="nu-rt"><b>' + esc(it.name) + "</b><small>" + esc([segText(r[0], r[1]), b].filter(Boolean).join(" · ")) +
+        '</small><span class="nu-badges">' + statusBrief(it) + "</span></span></button>";
+    };
+    var starts = list.filter(function (it) { return runOn(it, d)[0] === d; }), goes = list.filter(function (it) { return runOn(it, d)[0] !== d; });
+    return '<aside class="nu-panel" id="nuPanel" aria-live="polite"><header><div><h3>' + DOW_FULL[dt.getDay()] + " " + dt.getDate() + " " + MONTHS_SHORT[dt.getMonth()] + "</h3>" + (d === t ? "<span>" + N("วันนี้", "Today") + "</span>" : "") + "</div>" +
+      '<div class="nu-step"><button type="button" data-dstep="-1" aria-label="' + N("วันก่อน", "Previous day") + '">' + chev("M15 18l-6-6 6-6") + '</button><button type="button" data-dstep="1" aria-label="' + N("วันถัดไป", "Next day") + '">' + chev("M9 18l6-6-6-6") + '</button><button type="button" data-pclose="1" aria-label="' + N("ปิด", "Close") + '">' + chev("M18 6L6 18M6 6l12 12") + "</button></div></header>" +
+      sec("tasks", N("งานครบกำหนด", "Tasks due"), tasks.length ? N("เสร็จ " + done.length + "/" + tasks.length, done.length + " of " + tasks.length + " done") : 0, taskBody) +
+      (TEAM.people.length ? sec("team", N("เวลาของทีมวันนี้", "Team hours"), "", teamRows(d)) : "") +
+      sec("posts", N("โพสต์ที่ต้องลง", "Posts going out"), posts.length, (posts.slice(0, postsAll ? 99 : 4).map(function (p) { return postRow(p); }).join("") || none(N("ไม่มีโพสต์วันนี้", "No posts on this day"))) +
+        (posts.length > 4 ? '<button type="button" class="nu-all" data-postsall="1">' + (postsAll ? N("ย่อ", "Show fewer") : N("ดูทั้ง " + posts.length + " โพสต์", "Show all " + posts.length + " posts")) + "</button>" : "")) +
+      (starts.length ? sec("starts", N("เริ่มวันนี้", "Starts on this day"), starts.length, starts.map(itemRow).join("")) : "") +
+      (goes.length ? sec("running", N("กำลังวิ่งอยู่", "Already running"), goes.length, goes.map(itemRow).join("")) : "") +
+      (list.length ? "" : sec("cal", N("ในปฏิทิน", "On the calendar"), 0, none(N("ไม่มีรายการ", "No items")))) +
+      '<button type="button" class="cc-btn primary nu-add" data-dayadd="' + d + '">+ ' + N("เพิ่มรายการในวันนี้", "Add item on this day") + "</button></aside>";
+  }
+  /* what each branch is doing: its own Day / Week / Month switch, opens on the week; always every branch */
+  var boardView = "week", boardDate = todayISO();   /* its arrows move only this list; moving the calendar brings it along */
+  function nuBoard() {
+    var t = todayISO(), bd = parseISO(boardDate), m = bd.getMonth(), y = bd.getFullYear(), v = boardView, a = v === "day" ? boardDate : v === "week" ? isoOf(mondayOf(boardDate)) : iso(y, m, 1);
+    var b = v === "day" ? a : v === "week" ? isoOf(addDays(parseISO(a), 6)) : iso(y, m, daysIn(y, m)), now = a <= t && t <= b, x = parseISO(a);
+    var arr = function (n, p, l) { return '<button type="button" class="nu-ar" data-bstep="' + n + '" aria-label="' + l + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg></button>'; };
+    var when = v === "day" ? (now ? N("วันนี้", "today") : N("วัน" + DOW_FULL[x.getDay()] + " " + segText(a), "on " + DOW_FULL[x.getDay()] + " " + segText(a)))
+      : v === "week" ? (now ? N("สัปดาห์นี้", "this week") : N("สัปดาห์ ", "in the week of ") + segText(a, b)) : (now ? N("เดือนนี้", "this month") : N("เดือน", "in ") + MONTHS[m] + " " + be(y));
+    var list = items.filter(function (it) { return (!view.kind || kindOf(it) === view.kind) && (!byFilter || byOf(it) === byFilter) && (v === "month" || !isMonthPlan(it)); }).map(function (it) {
+      return { it: it, runs: occ(it).filter(function (g) { return g[0] <= b && g[1] >= a; }) };
+    }).filter(function (q) { return q.runs.length; }).sort(function (p, q) { return barRank(p) - barRank(q) || (p.runs[0][0] < q.runs[0][0] ? -1 : p.runs[0][0] > q.runs[0][0] ? 1 : 0); });
+    var groups = BRANCHES.map(function (n) { return [dn(n), list.filter(function (q) { return (q.it.branches || []).indexOf(n) !== -1; })]; });
+    var loose = list.filter(function (q) { return !(q.it.branches || []).length; });
+    if (loose.length) groups.push([N("ยังไม่ระบุสาขา", "No branch set"), loose]);
+    return '<div class="cc-board nu-board"><div class="nu-bhead"><div><h3>' + N("แต่ละสาขาทำอะไร", "What each branch is doing") + (now ? " " + when : "") + "</h3>" +
+      '<div class="nu-bnav">' + arr(-1, "M15 18l-6-6 6-6", N("ก่อนหน้า", "Previous")) + '<b aria-live="polite">' + (v === "month" ? MONTHS[m] + " " + be(y) : segText(a, b)) + "</b>" + arr(1, "M9 18l6-6-6-6", N("ถัดไป", "Next")) +
+      (now ? "" : '<button type="button" class="nu-all" data-bnow="1">' + (v === "day" ? N("กลับวันนี้", "Back to today") : v === "week" ? N("กลับสัปดาห์นี้", "Back to this week") : N("กลับเดือนนี้", "Back to this month")) + "</button>") + "</div></div>" +
+      '<div class="nu-seg" role="group" aria-label="' + N("ช่วงเวลาของรายการแยกสาขา", "Period for the branch list") + '">' + [["day", N("วัน", "Day")], ["week", N("สัปดาห์", "Week")], ["month", N("เดือน", "Month")]].map(function (o) { return '<button type="button" data-bview="' + o[0] + '" aria-pressed="' + (v === o[0]) + '">' + o[1] + "</button>"; }).join("") + "</div></div>" +
+      '<div class="cc-bgrid">' + groups.map(function (g) {
+        return '<div class="cc-bcol"><h4><div>' + esc(g[0]) + " <small>" + (v === "month" ? MONTHS_SHORT[m] + " " + be(y) : segText(a, b)) + "</small></div><span>" + (g[1].length || "") + "</span></h4>" + (g[1].map(function (q) {
+          var r = q.runs.slice(0, 3).map(function (z) { return segText(z[0], z[1]); }).join(", ") + (q.runs.length > 3 ? " +" + (q.runs.length - 3) : "");
+          return '<button type="button" class="cc-bitem" data-open="' + q.it.id + '"' + chipStyle(q.it) + "><b>" + esc(shortName(q.it.name)) + '</b><span class="cc-bmeta">' + (isMonthPlan(q.it) ? N("ทั้งเดือน", "Whole month") : r) + (v === "week" && q.runs.some(function (z) { return z[1] > b; }) ? ' <em>' + N("ต่อสัปดาห์หน้า", "continues next week") + "</em>" : "") + "</span></button>";
+        }).join("") || '<div class="cc-bempty">' + N("ไม่มีรายการ", "Nothing planned") + "</div>") + "</div>";
+      }).join("") + "</div></div>";
+  }
+  function renderMonthNew() {
+    var m = view.month, t = todayISO(), od = parseISO(dayOpen);
+    if (od.getMonth() !== m || od.getFullYear() !== year) { var td = parseISO(t); dayOpen = td.getMonth() === m && td.getFullYear() === year ? t : iso(year, m, 1); }
+    var days = nuDays(), nf = activeFilters(), v = NU.view;
+    var title = v === "month" ? MONTHS[m] + " " + be(year) : v === "day" ? DOW_FULL[od.getDay()] + " " + segText(dayOpen) + " " + be(year) : segText(days[0], days[6]) + " " + be(parseISO(days[6]).getFullYear());
+    if (v === "day") { od = parseISO(dayOpen); title = DOW_FULL[od.getDay()] + " " + segText(dayOpen) + " " + be(od.getFullYear()); }
+    var opt = function (x, l) { return '<option value="' + esc(x) + '"' + (view.branch === x ? " selected" : "") + ">" + esc(l) + "</option>"; };
+    var ar = function (n, p, l) { return '<button type="button" class="nu-ar" data-vstep="' + n + '" aria-label="' + l + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + p + '"/></svg></button>'; };
+    var old = $("ccView").querySelector(".wk"); if (old) wkLeft = old.scrollLeft;
+    $("ccView").innerHTML = '<div class="nu-head"><div class="nu-nav"><button type="button" class="nu-fold" data-today="1">' + N("วันนี้", "Today") + "</button>" + ar(-1, "M15 18l-6-6 6-6", N("ก่อนหน้า", "Previous")) + ar(1, "M9 18l6-6-6-6", N("ถัดไป", "Next")) +
+      '<label class="nu-title"><h2>' + title + '</h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg><input type="date" id="nuDate" value="' + dayOpen + '" aria-label="' + N("ไปที่วันที่", "Go to date") + '"></label></div>' +
+      '<div class="nu-seg" role="group" aria-label="' + N("มุมมอง", "View") + '">' + [["day", N("วัน", "Day")], ["week", N("สัปดาห์", "Week")], ["month", N("เดือน", "Month")]].map(function (x) { return '<button type="button" data-view="' + x[0] + '" aria-pressed="' + (v === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div></div>" +
+      '<div class="nu-tools"><select id="nuBranch" aria-label="' + N("สาขา", "Branch") + '">' + opt("", N("ทุกสาขา", "All branches")) + allBranches().map(function (b) { return opt(b, dn(b)); }).join("") + "</select>" +
+      foldBtn("filters", N("ตัวกรอง", "Filters") + (nf ? " (" + nf + ")" : ""), nf) + '<button type="button" class="nu-fold" data-times="1">' + N("เวลาทำงานของทีม", "Team times") + "</button></div>" +
+      '<div class="nu-split' + (panelOpen && wide() ? "" : " solo") + '">' + (v === "month" ? nuMonth() : nuTime(days)) + (panelOpen && wide() ? nuPanel() : "") + "</div>" +
+      '<div class="nu-lists">' + foldBtn("lists", N("รายการแยกสาขา และรายการทั้งเดือน", "Lists by branch, week and month")) + "</div>" +
+      (fold.lists ? nuBoard() : "");
+    var box = $("ccView").querySelector(".wk"), key = v + days[0];
+    if (box && v === "week") {
+      if (key === wkKey) box.scrollLeft = wkLeft;
+      else { var h = box.querySelectorAll(".wk-d")[days.indexOf(dayOpen)]; box.scrollLeft = h ? h.offsetLeft - 60 : 0; }
+      wkKey = key;
+    }
+  }
+  function goTo(d) { var x = parseISO(d); dayOpen = d; boardDate = d; postsAll = false; hideHover(0, true); year = x.getFullYear(); view.month = x.getMonth(); render(); }
+  function pickDay(d) {
+    daySec = DAY_SHUT();
+    if (wide()) { panelOpen = true; goTo(d); return; }
+    goTo(d); openCard({ t: "day" });   /* no room beside the calendar: the day opens as a card */
+  }
+  function nuClick(e) {
+    var c = e.target.closest("#nuCard");
+    if (c) {
+      if (e.target === c || e.target.closest("[data-dtclose]")) { closeCards(); return true; }
+      if (e.target.closest("[data-cback]")) { cards.pop(); paintCard(); return true; }
+      var q = e.target.closest("[data-dtstep]"), z = e.target.closest("[data-zoom]"), w = e.target.closest("[data-dtedit]"), top = cards[cards.length - 1];
+      if (q) { var sq = detailSeq(), ix = sq.map(function (y) { return y.id; }).indexOf(top.id) + (+q.dataset.dtstep); if (sq[ix]) { top.id = sq[ix].id; paintCard(); $("nuCard").firstChild.scrollTop = 0; } return true; }
+      if (z) { zoomPic(z.dataset.zoom); return true; }
+      if (w) { w = byId(w.dataset.dtedit); closeCards(); if (w) openDrawer(w, null, null); return true; }
+    }
+    if (workClick(e)) return true;
+    var as = e.target.closest("[data-assign]");
+    if (as) { as = byId(as.dataset.assign); closeCards(); if (as) { openDrawer(as, null, null); $("nuJobs").scrollIntoView({ block: "start" }); } return true; }
+    if (!selMode && (as = e.target.closest('[data-cell="owner"]')) && (as = as.closest("[data-gid]"))) { openCard({ t: "item", id: as.dataset.gid }); return true; }
+    var o = selMode ? null : e.target.closest("[data-open]");
+    if (o) { openCard({ t: "item", id: o.dataset.open }); return true; }
+    if (view.layout !== "grid" && (o = e.target.closest("[data-edit]"))) { openCard({ t: "item", id: o.dataset.edit }); return true; }
+    o = e.target.closest("[data-task]"); if (o) { openCard({ t: "task", id: o.dataset.task }); return true; }
+    o = e.target.closest("[data-post]"); if (o) { openCard({ t: "post", id: o.dataset.post }); return true; }
+    o = e.target.closest("[data-posts]"); if (o) { openCard({ t: "posts", ids: o.dataset.posts.split(","), day: o.dataset.pday }); return true; }
+    var f = e.target.closest("[data-fold]");
+    var x = e.target.closest("[data-view]");
+    if (x) { NU.setView(x.dataset.view); panelOpen = x.dataset.view !== "week"; goTo(dayOpen); return true; }
+    x = e.target.closest("[data-bview]");
+    if (x) { boardView = x.dataset.bview; render(); return true; }
+    x = e.target.closest("[data-bstep]");
+    if (x) {
+      var bn = +x.dataset.bstep, bo = parseISO(boardDate);
+      boardDate = boardView === "month" ? isoOf(new Date(bo.getFullYear(), bo.getMonth() + bn, 1)) : isoOf(addDays(bo, bn * (boardView === "week" ? 7 : 1)));
+      render(); x = document.querySelector('[data-bstep="' + bn + '"]'); if (x) x.focus({ preventScroll: true }); return true;
+    }
+    if (e.target.closest("[data-bnow]")) { boardDate = todayISO(); render(); return true; }
+    if (e.target.closest("[data-today]")) { goTo(todayISO()); return true; }
+    x = e.target.closest("[data-vstep]");
+    if (x) {
+      var n = +x.dataset.vstep, o = parseISO(dayOpen);
+      goTo(NU.view === "month" ? isoOf(new Date(o.getFullYear(), o.getMonth() + n, 1)) : isoOf(addDays(o, n * (NU.view === "week" ? 7 : 1)))); return true;
+    }
+    if (e.target.closest("[data-wkmore]")) { moreOpen = !moreOpen; render(); return true; }
+    if (e.target.closest("[data-pclose]")) { if (cards.length) closeCards(); else { panelOpen = false; render(); } return true; }
+    if (e.target.id === "nuDate") { try { e.target.showPicker(); } catch (er) {} return true; }
+    if (f) { fold[f.dataset.fold] = !fold[f.dataset.fold]; render(); return true; }
+    var s = e.target.closest("[data-dstep]");
+    if (s) { pickDay(isoOf(addDays(parseISO(dayOpen), +s.dataset.dstep))); return true; }
+    var ds = e.target.closest("[data-dsec]");
+    if (ds) { ds = ds.dataset.dsec; daySec[ds] = !daySec[ds]; render(); var nb = document.querySelector('[data-dsec="' + ds + '"]'); if (nb) nb.focus({ preventScroll: true }); return true; }
+    if (e.target.closest("[data-postsall]")) { postsAll = !postsAll; render(); return true; }
+    var a = e.target.closest("[data-dayadd]");
+    if (a) { closeCards(); openDrawer(null, a.dataset.dayadd, "range"); return true; }
+    return false;
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "nuDate") { if (e.target.value) goTo(e.target.value); return; }
+    if (e.target.id !== "nuBranch") return;
+    view.branch = e.target.value;
+    render();
+  });
+  document.addEventListener("keydown", function (e) {
+    if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("nu-cell")) { e.preventDefault(); pickDay(e.target.dataset.day); }
+  });
+  var HOME_BRANCH = "Kan Store สุราษฎร์";
+  view.branch = nu() ? HOME_BRANCH : "";
+  NU.render = function (swap) { if (swap) view.branch = nu() ? HOME_BRANCH : ""; selMode = false; clearSel(); hideHover(0, true); render(); };
+  NU.toast = toast;
+  NU.reload = function () { loadAll().then(NU.render); };
+  /* links inside a card that lead to a task or to an item's posts open here as cards */
+  NU.follow = function (href) {
+    var m = href.match(/#\/task\/(.+)$/), ps;
+    if (m) { openCard({ t: "task", id: m[1] }); return true; }
+    if ((m = href.match(/#\/posts\?campaign=(.+)$/))) { ps = DAYDATA.posts.filter(function (p) { return p.campaignId === m[1]; }); openCard({ t: "posts", ids: ps.map(function (p) { return p.id; }) }); return true; }
+    return false;
+  };
+
+
+  (function bar() {
+    var q = function (s) { return document.getElementById(s); };
+    if (!q("nuBar")) return;
+    var L = EN ? { "new": "New layout", old: "Old layout" } : { "new": "แบบใหม่", old: "แบบเดิม" };
+    NU.noteCount = function (n) { q("nuAcc").innerHTML = N("แจ้งเตือนของฝ่ายบัญชี", "Accounting's notifications") + (n ? " <b>" + n + "</b>" : ""); };
+    function paint() {
+      q("nuAcc").hidden = NU.mode === "old";
+      q("nuModes").innerHTML = ["new", "old"].map(function (k) { return '<button type="button" data-nm="' + k + '" aria-pressed="' + (NU.mode === k) + '">' + L[k] + "</button>"; }).join("");
+    }
+    NU.noteCount(NOTES.filter(function (n) { return !n.read; }).length); paint();
+    q("nuAcc").addEventListener("click", function () { NU.openNotes(); });
+    q("nuModes").addEventListener("click", function (e) { var b = e.target.closest("[data-nm]"); if (!b) return; NU.setMode(b.dataset.nm); paint(); NU.render(true); });
+    /* ลิงก์ไปหน้างาน/โพสต์ในการ์ด เปิดเป็นการ์ดในหน้านี้เลย (แบบใหม่) */
+    document.addEventListener("click", function (e) { var a = e.target.closest("a[href]"); if (a && NU.mode !== "old" && NU.follow(a.getAttribute("href"))) { e.preventDefault(); e.stopPropagation(); } }, true);
+  })();
   /* ---------- render ---------- */
   function render() {
+    nuClasses();
     sel = sel.filter(function (id) { return byId(id); });   /* รายการที่ถูกลบไปแล้วหลุดจากที่เลือก */
     renderBulkBar();
     renderKindBar();
@@ -525,8 +1233,9 @@
       $("ccList").innerHTML = "";
       return;
     }
-    if (view.mode === "year") renderYear(); else renderMonth();
+    if (view.mode === "year") renderYear(); else if (nu()) renderMonthNew(); else renderMonth();
     renderList();
+    if (cards.length) paintCard();
   }
 
   /* ---------- แถบสลับมุมมอง: ปฏิทิน / ตาราง (+ จัดกลุ่มตามอะไร) ---------- */
@@ -810,7 +1519,7 @@
       T('<td data-cell="channels" title="กดเพื่อแก้ช่องทาง"><div class="cc-tags">') +
         (chs.length ? chs.map(function (c) { return '<span class="cc-tag">' + escD(c) + "</span>"; }).join("") : '<span class="cc-gmute">—</span>') + "</div></td>" +
       T('<td class="dt" data-cell="budget" title="กดเพื่อแก้งบ">') + (it.budget ? T("฿ ") + baht(it.budget) : '<span class="cc-gmute">—</span>') + "</td>" +
-      T('<td data-cell="owner" title="กดเพื่อแก้ผู้รับผิดชอบ">') + (it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') + "</td>" +
+      T('<td data-cell="owner" title="กดเพื่อแก้ผู้รับผิดชอบ">') + (nu() ? ownerHtml(it) : it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') + "</td>" +
       '<td class="cc-gend"><span class="cc-gst">' + statusBrief(it) + "</span>" +
         '<button type="button" class="cc-icon" data-dup="' + it.id + T('" aria-label="ทำสำเนา" title="ก๊อปอันนี้เป็นรายการใหม่ (รวมรูป) แล้วค่อยแก้วันที่">') +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>' +
@@ -820,6 +1529,7 @@
   }
 
   function renderGrid() {
+    if (nu() && view.mode !== "month") { view.mode = "month"; view.month = view.month == null ? new Date().getMonth() : view.month; }
     var list = view.mode === "month" ? ofMonth(view.month) : ofYear();
     var groups = gridGroups(list);
     var what = T("รายการ");
@@ -954,7 +1664,7 @@
     if (!sel.length) { el.classList.remove("show"); el.innerHTML = ""; return; }
     el.innerHTML = (bulkAct ? '<div class="cc-bpanel">' + bulkPanel() + "</div>" : "") +
       T('<div class="cc-bmain"><b>เลือกอยู่ ') + sel.length + "/" + MAX_SEL + "</b>" +
-      BULK_ACTS.map(function (a) {
+      BULK_ACTS.filter(function (a) { return !nu() || a[0] !== "owner"; }).map(function (a) {
         return '<button type="button" class="cc-bbtn' + (bulkAct === a[0] ? " on" : "") + (a[0] === "delete" ? " danger" : "") + '" data-bact="' + a[0] + '">' + a[1] + "</button>";
       }).join("") +
       T('<button type="button" class="cc-bbtn ghost" data-bclear="1">ยกเลิกเลือก</button></div>');
@@ -1231,7 +1941,7 @@
         '<td><div class="cc-tags">' + (it.channels || []).map(function (c) { return '<span class="cc-tag">' + escD(c) + "</span>"; }).join("") + "</div></td>" +
         '<td><div class="cc-tags">' + (it.branches || []).map(function (b) { return '<span class="cc-tag">' + escD(b) + "</span>"; }).join("") + "</div></td>" +
         '<td class="dt">' + (it.budget ? T("฿ ") + baht(it.budget) : "—") + "</td>" +
-        "<td>" + (it.owner ? esc(it.owner) : "—") + "</td>" +
+        "<td>" + (nu() ? ownerHtml(it) : it.owner ? esc(it.owner) : "—") + "</td>" +
         '<td style="text-align:right"><button class="cc-icon" data-edit="' + it.id + T('" aria-label="แก้ไข">') +
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button></td>' +
         "</tr>";
@@ -1713,7 +2423,7 @@
     var t = e.target.closest("[data-edit],[data-open],[data-daypeek]");
     if (!t) return;
     if (t.closest(".cc-hover")) { keepHover(); return; }   // อยู่ในการ์ดเอง อย่าปิด
-    if (pinned) return;                                     // ปักไว้ ไม่สลับตามเมาส์
+    if (pinned || nu()) return;                             // ปักไว้ ไม่สลับตามเมาส์
     if (selMode && t.closest(".cc-bar")) return;           // โหมดเลือกหลายรายการ ไม่เด้งการ์ด
     var found = peekTargets(t);
     if (!found) return;
@@ -1735,6 +2445,7 @@
 
   /* มือถือ: แตะค้าง 450ms = ดูรายละเอียด (ไม่เปิดฟอร์ม) */
   document.addEventListener("touchstart", function (e) {
+    if (nu()) return;
     var t = e.target.closest("[data-edit],[data-daypeek]");
     if (!t || t.closest(".cc-hover")) return;
     var found = peekTargets(t);
@@ -1800,7 +2511,7 @@
         (it.note ? '<div class="cc-dt-note">' + esc(it.note) + "</div>" : "") +
         '<div class="cc-dt-facts">' +
           fact(T("สาขา"), chips(it.branches)) + fact(T("ช่องทาง"), chips(it.channels)) +
-          fact(T("ผู้รับผิดชอบ"), it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') +
+          fact(T("ผู้รับผิดชอบ"), nu() ? ownerHtml(it) : it.owner ? esc(it.owner) : '<span class="cc-gmute">—</span>') +
           fact(T("สร้างโดย"), it.createdBy ? esc(it.createdByName || it.createdBy) : T('<span class="cc-gmute">ไม่ระบุ (งานเก่า)</span>')) +
           fact(T("งบ"), it.budget ? T("฿ ") + baht(it.budget) : '<span class="cc-gmute">—</span>') +
           fact(T("ฝ่ายบัญชี"), acc) +
@@ -1808,7 +2519,7 @@
         T('<div class="cc-dt-st"><h3>สื่อและงานที่ผูกไว้</h3>') + statusBlock(it) + "</div>" +
       "</div>" +
       '<div class="cc-dt-ft">' +
-        '<div class="cc-dt-nav"><button type="button" class="cc-btn" data-dtstep="-1"' + (pos <= 0 ? " disabled" : "") + T('>‹ ก่อนหน้า</button>') +
+        '<div class="cc-dt-nav"' + (pos < 0 ? ' style="visibility:hidden"' : '') + '><button type="button" class="cc-btn" data-dtstep="-1"' + (pos <= 0 ? " disabled" : "") + T('>‹ ก่อนหน้า</button>') +
         '<span>' + (pos + 1) + " / " + seq.length + '</span>' +
         '<button type="button" class="cc-btn" data-dtstep="1"' + (pos < 0 || pos >= seq.length - 1 ? " disabled" : "") + T(">ถัดไป ›</button></div>") +
         '<div class="cc-dt-acts"><a class="cc-dt-link" href="' + TASKS_BASE + "#/campaign/" + encodeURIComponent(it.id) + T('">เปิดในหน้างานทีม</a>') +
@@ -1951,6 +2662,7 @@
      ตั้งใจไม่บันทึกทันที — ก๊อปโปรฯ เก่ามาทั้งดุ้นโดยไม่เปลี่ยนวันแทบไม่มีประโยชน์ */
   var dupFrom = null;
   function openDrawer(item, presetDate, presetScope, preset) {
+    closeCards();
     editingId = item ? item.id : null;
     pendingFiles = [];
     preset = preset || {};
@@ -2007,6 +2719,7 @@
       : "";
     $("ccDupNote").style.display = preset.copyOf ? "" : "none";
     $("ccDrawer").classList.add("open");
+    resetJobs();
     $("ccDrawer").setAttribute("aria-hidden", "false");
     $("ccScrim").classList.add("open");
     setTimeout(function () { $("cc-name").focus(); }, 60);
@@ -2216,7 +2929,7 @@
     }
     if (!name) return { error: T("ใส่ชื่อก่อน") };
     var accOn = $("cc-acc").checked;
-    if (accOn && !$("cc-accdetail").value.trim()) return { error: T("ฝ่ายบัญชี: ใส่รายละเอียดว่าต้องตั้งค่าอะไร") };
+    if (!nu() && accOn && !$("cc-accdetail").value.trim()) return { error: T("ฝ่ายบัญชี: ใส่รายละเอียดว่าต้องตั้งค่าอะไร") };
     var sub = getSub();
 
     return { value: {
@@ -2225,16 +2938,17 @@
       status: getSeg("#cc-status", "plan"),
       channels: getChoices("channel"), branches: getChoices("branch"),
       budget: Number($("cc-budget").value) || 0,
-      owner: owners.join(", "),
+      owner: nu() && !editingId ? "" : owners.join(", "),
       note: $("cc-note").value.trim(),
       custMsg: $("cc-cust").value.trim(),
-      acc: accOn ? { need: true, type: getSeg("#cc-acctype", "promo"), detail: $("cc-accdetail").value.trim(), taskId: accTaskId || undefined } : null
+      acc: nu() ? (SUB[sub].kind === "promo" ? { need: true, type: getSeg("#cc-acctype", "promo"), detail: $("cc-accdetail").value.trim() } : null) : accOn ? { need: true, type: getSeg("#cc-acctype", "promo"), detail: $("cc-accdetail").value.trim(), taskId: accTaskId || undefined } : null
     } };
   }
 
   async function submit() {
     var parsed = collect();
     if (parsed.error) { $("ccErr").textContent = parsed.error; return; }
+    var je = nu() && jobsError(); if (je) { $("ccErr").textContent = je; return; }
     var data = parsed.value;
     $("ccSave").disabled = true;
     try {
@@ -2251,6 +2965,7 @@
             await api("/campaigns/" + created.id + "?action=attach", { method:"POST", body: JSON.stringify(pendingFiles[i]) });
           }
         }
+        if (nu()) await saveJobs(editingId || created.id, data.name);
         await loadAll();
       } else {
         if (editingId) {
@@ -2314,7 +3029,8 @@
 
   function toast(msg) {
     var el = $("ccToast");
-    el.textContent = msg;
+    var nw = nu() && window.KAN_CALNEW.news();
+    el.textContent = msg + (nw && msg.indexOf(nw) === -1 ? " · " + nw : "");
     el.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2800);
@@ -2408,6 +3124,7 @@
 
   document.addEventListener("click", async function (e) {
     if (e.target.closest && e.target.closest("#ccBulk")) return;
+    if (nu() && nuClick(e)) return;
     /* ---- เลือกหลายรายการ ---- */
     var sm = e.target.closest("[data-selmode]");
     if (sm) { selMode = !selMode; if (!selMode) clearSel(); hideHover(0, true); render(); return; }
@@ -2594,6 +3311,7 @@
     var dop = e.target.closest("[data-dayopen]");
     if (dop) { var f0 = peekTargets(dop); if (f0) { clearTimeout(hoverTimer); pinned = false; showHover(f0.list, dop, f0.day); pinned = true; } return; }
     var day = e.target.closest("[data-day]");
+    if (day && nu()) { pickDay(day.dataset.day); return; }
     if (day) { openDrawer(null, day.dataset.day, "range"); return; }
     if (e.target.closest("[data-new]")) {
       openDrawer(null, view.mode === "month" ? iso(year, view.month, 1) : null, null);
